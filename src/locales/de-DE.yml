@@ -44,13 +44,11 @@ commands:
       charRefMode: Referenzmodus festlegen (character, style, character&style, Standard character&style)
       charRefFidelity: Wiedergabetreue festlegen (0-1, Standard 1)
       preciseRef: "Präzise Referenz für nai4-5 und nai4-5c sowie für nai5 und nai5c mit offizieller NovelAI-Token- oder Login-Authentifizierung. Bis zu 6 Bilder. Bei V5 -P nicht mit -M kombinieren. -P und -p vor -u setzen."
-      preciseRefParams: >-
-        Eine optionale Gruppe pro Bild in Bildreihenfolge. Gruppen mit ; oder ； und Felder mit , oder ， trennen.
-        V4.5: Modus,Stärke,Treue (Stärke und Treue 0–1, Standard cs,1,1).
-        V5: Modus,Stärke (0–5), das dritte Feld älterer Einstellungen wird ignoriert. Leere oder fehlende Gruppen verwenden sco,1; ein abschließendes Semikolon ist optional.
-        V5-Modi: sco = Figur und Stil mit Outfit-Präferenz; sc/cs = Figur und Stil ohne Outfit-Präferenz;
-        co/oc = Figur mit Outfit-Präferenz; c = Figur ohne Outfit-Präferenz; s = nur Stil; o = nur Outfit.
-        Die Buchstabenreihenfolge ist beliebig, Wiederholungen sind nicht erlaubt. so/os ist ungültig.
+      preciseRefParams: |-
+        Pro Bild eine Gruppe in Sendereihenfolge angeben und die Gruppen mit Semikolons trennen.
+              V5 verwendet „Modus,Stärke“ (Stärke 0–5). Standard ist sco,1.
+              Beispiel -p "sc,2;o,1" (erstes Bild für Figur und Stil, zweites nur für Kleidung).
+              V4.5 verwendet „Modus,Stärke,Wiedergabetreue“ (Stärke und Wiedergabetreue 0–1). Standard ist cs,1,1.
 
 
     messages:

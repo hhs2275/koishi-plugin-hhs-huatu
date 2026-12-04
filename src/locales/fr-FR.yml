@@ -44,13 +44,11 @@ commands:
       charRefMode: Définir le mode de référence (character, style, character&style, par défaut character&style)
       charRefFidelity: Définir la fidélité (0-1, par défaut 1)
       preciseRef: "Référence précise pour nai4-5 et nai4-5c, ainsi que pour nai5 et nai5c avec l’authentification officielle NovelAI par jeton ou connexion. Jusqu’à 6 images. Sur V5, ne combinez pas -P et -M. Placez -P et -p avant -u."
-      preciseRefParams: >-
-        Un groupe facultatif par image, dans l’ordre d’envoi. Séparez les groupes avec ; ou ； et les champs avec , ou ，.
-        V4.5 : mode,force,fidélité (force et fidélité de 0 à 1, par défaut cs,1,1).
-        V5 : mode,force (0–5) ; le troisième champ hérité est ignoré. Les groupes vides ou omis utilisent sco,1 ; le point-virgule final est facultatif.
-        Modes V5 : sco = personnage et style en privilégiant la même tenue ; sc/cs = personnage et style sans cette préférence ;
-        co/oc = personnage en privilégiant la même tenue ; c = personnage sans cette préférence ; s = style seul ; o = tenue seule.
-        Les lettres peuvent être dans n’importe quel ordre, sans répétition ; so/os est invalide.
+      preciseRefParams: |-
+        Un groupe par image, dans l’ordre d’envoi. Séparez les groupes par des points-virgules.
+              V5 utilise « mode,force » (force de 0 à 5), avec sco,1 par défaut.
+              Par exemple -p "sc,2;o,1" (première image pour le personnage et le style, deuxième pour la tenue seule).
+              V4.5 utilise « mode,force,fidélité » (force et fidélité de 0 à 1), avec cs,1,1 par défaut.
 
 
     messages:
