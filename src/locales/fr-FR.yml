@@ -185,6 +185,7 @@ commands:
       days: Nombre de jours à ajouter ou à définir pour l'abonnement
       tier: Niveau d'adhésion (Lv1-Lv5), utilisé avec -d ; par défaut 1
       addPoints: Nombre de points à ajouter ou à déduire (prend en charge les valeurs négatives)
+      nai5: Ajuster le quota gratuit NAI5 du membre ciblé (valeur négative pour déduire, dépassement du plafond autorisé)
       refreshPoints: Actualiser les points de l'utilisateur
       cancel: Annuler l'abonnement
       list: Lister tous les membres actifs valides

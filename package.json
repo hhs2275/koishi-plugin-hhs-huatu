@@ -35,7 +35,7 @@
   "homepage": "https://github.com/hhs2275/koishi-plugin-hhs-huatu",
   "scripts": {
     "build": "atsc -b",
-    "test": "tsx --test tests/precise-reference.test.cjs",
+    "test": "tsx --test tests/precise-reference.test.cjs tests/member-nai5.test.cjs",
     "docs:dev": "vitepress dev docs --open",
     "docs:build": "vitepress build docs",
     "docs:serve": "vitepress serve docs"

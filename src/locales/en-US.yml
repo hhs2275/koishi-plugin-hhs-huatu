@@ -185,6 +185,7 @@ commands:
       days: Number of days to add or set for membership
       tier: Membership tier (Lv1-Lv5), used with -d; defaults to 1
       addPoints: Number of points to add or deduct (supports negative values)
+      nai5: Adjust the target member's free NAI5 uses (negative to deduct, may exceed the usual cap)
       refreshPoints: Refresh points for the user
       cancel: Cancel membership
       list: List all active valid members

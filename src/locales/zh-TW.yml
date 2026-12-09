@@ -185,6 +185,7 @@ commands:
       days: 增加或設置的會員天数
       tier: 會員等級（Lv1-Lv5），與 -d 同時使用；缺省為 1
       addPoints: 增加或減少的用戶點數（支援負數）
+      nai5: 調整指定會員的 NAI5 免費次數（正數增加，負數扣減，可超過一般上限）
       refreshPoints: 刷新用戶的點數
       cancel: 取消會員資格
       list: 列出所有未過期的有效會員

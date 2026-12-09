@@ -13,6 +13,7 @@ export function registerMember(ctx: Context, config: Config, runtime: Runtime) {
     .option('days', '-d <days:number>')
     .option('tier', '-t <tier:number>')
     .option('addPoints', '-a <points:number>')
+    .option('nai5', '-n, --nai5 <次数:number>')
     .option('refreshPoints', '-f')
     .option('cancel', '-c')
     .option('list', '-l ')
@@ -26,6 +27,12 @@ export function registerMember(ctx: Context, config: Config, runtime: Runtime) {
 
       const userId = session.userId
       const targetId = options.user || userId
+
+      if (options.nai5 !== undefined) {
+        if (session.user.authority < config.membershipAuthLv) return '您没有权限调整会员的 NAI5 次数'
+        if (!options.user) return '请用 -u 指定会员，例如：会员 -u 123456 --nai5 10'
+        return membershipSystem.adjustNai5Quota(targetId, options.nai5)
+      }
 
       // 如果查询的不是自己，需要管理员权限
       if (options.user && options.user !== userId) {
@@ -252,21 +259,17 @@ export function registerMember(ctx: Context, config: Config, runtime: Runtime) {
         }
 
         let nai5Info = ''
-        if (benefit.nai5DailyLimit > 0) {
-          const bucketInfo = membershipSystem.getNai5BucketInfo(targetId)
-          if (bucketInfo) {
-            // 周桶模式：展示桶余额 / 上限 / 每日入桶
-            nai5Info = `\nnai5/nai5c 免费次数余额：${bucketInfo.balance} / 上限 ${bucketInfo.cap} 次（每日到账 ${bucketInfo.dailyLimit} 次，最多累积 7 天）`
-            if (config.pointsEnabled && bucketInfo.balance === 0) {
-              nai5Info += '（用完后按 Anlas 估算扣点）'
-            }
+        const quota = membershipSystem.getNai5QuotaInfo(targetId)
+        if (quota) {
+          if (quota.weekly) {
+            nai5Info = `\nnai5/nai5c 免费次数余额：${quota.balance} / 常规上限 ${quota.cap} 次（每日到账 ${quota.dailyLimit} 次）`
           } else {
-            const nai5Used = user.nai5DailyUsage || 0
-            const nai5Remaining = Math.max(0, benefit.nai5DailyLimit - nai5Used)
-            nai5Info = `\nnai5/nai5c 今日免费：${benefit.nai5DailyLimit} 次，已用 ${nai5Used} 次，剩余 ${nai5Remaining} 次`
-            if (config.pointsEnabled && nai5Remaining === 0) {
-              nai5Info += '（超出后按 Anlas 估算扣点）'
-            }
+            const adjustment = user.nai5DailyAdjustment || 0
+            const adjusted = adjustment ? `，手动调整 ${adjustment > 0 ? '+' : ''}${adjustment} 次` : ''
+            nai5Info = `\nnai5/nai5c 今日免费：${quota.dailyLimit} 次${adjusted}，已用 ${user.nai5DailyUsage || 0} 次，剩余 ${quota.balance} 次`
+          }
+          if (config.pointsEnabled && quota.balance === 0) {
+            nai5Info += '（用完后按 Anlas 估算扣点）'
           }
         }
 

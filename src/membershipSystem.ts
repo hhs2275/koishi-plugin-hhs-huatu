@@ -9,6 +9,9 @@ import { isNovelAIV5Model, isNovelAIV5MediumModel } from './services/opusQuota'
 export const MIN_TIER = 1
 export const MAX_TIER = 5
 
+// 消除加减 0.6 等小数时的浮点尾差，同时保留配置中的小数限额。
+const roundQuota = (value: number) => Number(value.toFixed(9))
+
 export class MembershipSystem {
   // 用户数据内存缓存
   public userData: Dict<UserData> = Object.create(null)
@@ -83,7 +86,9 @@ export class MembershipSystem {
       pointsLastRefreshedAt: 'unsigned',
       // nai5DailyUsage / nai5Bucket：nai5m（Medium）按 0.6 权重扣减，会出现小数，用 float
       nai5DailyUsage: 'float',
+      nai5DailyAdjustment: 'double',
       nai5Bucket: 'float',
+      nai5BucketBonus: 'double',
       nai5BucketDay: 'unsigned',
       nai5DepositTier: 'unsigned',
     }, {
@@ -132,7 +137,9 @@ export class MembershipSystem {
           pointsRefreshAt: row.pointsRefreshAt || 0,
           pointsLastRefreshedAt: row.pointsLastRefreshedAt || 0,
           nai5DailyUsage: row.nai5DailyUsage || 0,
+          nai5DailyAdjustment: row.nai5DailyAdjustment || 0,
           nai5Bucket: row.nai5Bucket || 0,
+          nai5BucketBonus: row.nai5BucketBonus || 0,
           nai5BucketDay: row.nai5BucketDay || 0,
           nai5DepositTier: row.nai5DepositTier || 0,
         }
@@ -278,13 +285,17 @@ export class MembershipSystem {
         pointsRefreshAt: user.pointsRefreshAt || 0,
         pointsLastRefreshedAt: user.pointsLastRefreshedAt || 0,
         nai5DailyUsage: user.nai5DailyUsage || 0,
+        nai5DailyAdjustment: user.nai5DailyAdjustment || 0,
         nai5Bucket: user.nai5Bucket || 0,
+        nai5BucketBonus: user.nai5BucketBonus || 0,
         nai5BucketDay: user.nai5BucketDay || 0,
         nai5DepositTier: user.nai5DepositTier || 0,
       }], ['visitorId'])
       if (this.config.debugLog) this.ctx.logger.info(`用户 ${userId} 数据已同步到数据库`)
+      return true
     } catch (err) {
       this.ctx.logger.error(`同步用户 ${userId} 数据到数据库失败`, err)
+      return false
     }
   }
 
@@ -306,7 +317,9 @@ export class MembershipSystem {
           pointsRefreshAt: user.pointsRefreshAt || 0,
           pointsLastRefreshedAt: user.pointsLastRefreshedAt || 0,
           nai5DailyUsage: user.nai5DailyUsage || 0,
+          nai5DailyAdjustment: user.nai5DailyAdjustment || 0,
           nai5Bucket: user.nai5Bucket || 0,
+          nai5BucketBonus: user.nai5BucketBonus || 0,
           nai5BucketDay: user.nai5BucketDay || 0,
           nai5DepositTier: user.nai5DepositTier || 0,
         })
@@ -421,9 +434,8 @@ export class MembershipSystem {
         const depositedLimit = this.getTierBenefit(user.nai5DepositTier).nai5DailyLimit
         const diff = Math.max(0, newLimit - depositedLimit)
         if (diff > 0) {
-          const target = Math.min(newLimit * 7, (user.nai5Bucket || 0) + diff)
           const before = user.nai5Bucket || 0
-          user.nai5Bucket = Math.max(before, target)
+          this.depositNai5Bucket(user, newLimit, diff)
           this.ctx.logger.info(`[会员系统] 用户 ${userId} 授予 Lv${safeTier}（同日换档），周额度补当日档位差 +${diff}（${before} → ${user.nai5Bucket}）`)
         }
         user.nai5DepositTier = Math.max(user.nai5DepositTier, safeTier)
@@ -432,7 +444,7 @@ export class MembershipSystem {
         user.nai5DepositTier = safeTier
         if (newLimit > 0) {
           const before = user.nai5Bucket || 0
-          user.nai5Bucket = Math.min(newLimit * 7, before + newLimit)
+          this.depositNai5Bucket(user, newLimit, newLimit)
           this.ctx.logger.info(`[会员系统] 用户 ${userId} 激活为 Lv${safeTier}，周额度到账当日额度 +${newLimit}（${before} → ${user.nai5Bucket}）`)
         }
       }
@@ -479,10 +491,8 @@ export class MembershipSystem {
         const depositedLimit = this.getTierBenefit(user.nai5DepositTier || prevTier).nai5DailyLimit
         const diff = Math.max(0, newLimit - depositedLimit)
         if (diff > 0) {
-          // max 兜底：补差永不缩水（防御非单调档位配置等极端情况下 min 上限夹紧反而扣减余额）
-          const target = Math.min(newLimit * 7, (user.nai5Bucket || 0) + diff)
           const before = user.nai5Bucket || 0
-          user.nai5Bucket = Math.max(before, target)
+          this.depositNai5Bucket(user, newLimit, diff)
           this.ctx.logger.info(`[会员系统] 用户 ${userId} 升级至 Lv${safeTier}，周额度补当日档位差 +${diff}（${before} → ${user.nai5Bucket}）`)
         }
         user.nai5DepositTier = Math.max(user.nai5DepositTier || 0, safeTier)
@@ -492,7 +502,7 @@ export class MembershipSystem {
         user.nai5DepositTier = safeTier
         if (newLimit > 0) {
           const before = user.nai5Bucket || 0
-          user.nai5Bucket = Math.min(newLimit * 7, before + newLimit)
+          this.depositNai5Bucket(user, newLimit, newLimit)
           this.ctx.logger.info(`[会员系统] 用户 ${userId} 升级至 Lv${safeTier}，周额度到账当日额度 +${newLimit}（${before} → ${user.nai5Bucket}）`)
         }
       }
@@ -883,6 +893,11 @@ export class MembershipSystem {
             lastDrawTime: user.lastDrawTime || 0,
             points: importedPoints,
             nai5DailyUsage: user.nai5DailyUsage || 0,
+            nai5DailyAdjustment: user.nai5DailyAdjustment || 0,
+            nai5Bucket: user.nai5Bucket || 0,
+            nai5BucketBonus: user.nai5BucketBonus || 0,
+            nai5BucketDay: user.nai5BucketDay || 0,
+            nai5DepositTier: user.nai5DepositTier || 0,
             cards,
           }
           success++
@@ -1204,6 +1219,7 @@ export class MembershipSystem {
       now.getFullYear() !== lastUsed.getFullYear()) {
       user.dailyUsage = 0
       user.nai5DailyUsage = 0
+      user.nai5DailyAdjustment = 0
     }
 
     // ========== 会员卡状态维护（等级制度） ==========
@@ -1251,7 +1267,7 @@ export class MembershipSystem {
         const limit = this.getTierBenefit(activeTier).nai5DailyLimit
         if (limit > 0) {
           const daysMissed = Math.max(1, Math.min(7, Math.round((todayStart - bucketDay) / 86400000)))
-          user.nai5Bucket = Math.round(Math.min(limit * 7, (user.nai5Bucket || 0) + limit * daysMissed) * 10) / 10
+          this.depositNai5Bucket(user, limit, limit * daysMissed)
           user.nai5BucketDay = todayStart
           user.nai5DepositTier = activeTier
         }
@@ -1260,7 +1276,7 @@ export class MembershipSystem {
         user.nai5BucketDay = todayStart
       }
 
-      // 上限不变量：会员的桶余额永不高于当前生效档的 7×日限。
+      // 常规周桶受当前生效档的 7×日限约束。手动赠送的超额次数单独保存在 nai5BucketBonus。
       // 降档 / 高等级卡到期回落 / tierBenefits 调低时立即收缩，而不是等到下次入账日
       //（当日降档时 bucketDay === 今天、不触发入账分支，若无此夹紧超限余额可全天使用）。
       // 非会员（activeTier=0）不夹紧：冻结余额在续费时由激活入账按新档上限收缩。
@@ -1383,21 +1399,58 @@ export class MembershipSystem {
     return new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
   }
 
-  /**
-   * 周桶展示信息（供指令展示）。
-   * 未启用周桶 / 非会员 / 该档不限次数（limit=0，无桶概念）时返回 null。
-   */
-  getNai5BucketInfo(userId: string): { balance: number; cap: number; dailyLimit: number } | null {
-    if (!this.isNai5BucketEnabled()) return null
-    const tier = this.getActiveTier(userId)
-    if (tier <= 0) return null
-    const limit = this.getTierBenefit(tier).nai5DailyLimit
-    if (limit <= 0) return null
-    return {
-      balance: this.userData[userId]?.nai5Bucket || 0,
-      cap: limit * 7,
-      dailyLimit: limit,
+  private depositNai5Bucket(user: UserData, dailyLimit: number, amount: number) {
+    const balance = user.nai5Bucket || 0
+    const room = Math.max(0, dailyLimit * 7 - balance - (user.nai5BucketBonus || 0))
+    user.nai5Bucket = roundQuota(balance + Math.min(room, amount))
+  }
+
+  getNai5QuotaInfo(userId: string) {
+    const benefit = this.getMemberBenefit(userId)
+    if (!benefit || benefit.nai5DailyLimit <= 0) return null
+    const dailyLimit = benefit.nai5DailyLimit
+    const user = this.userData[userId]
+    const weekly = this.isNai5BucketEnabled()
+    const remaining = weekly
+      ? (user.nai5Bucket || 0) + (user.nai5BucketBonus || 0)
+      : dailyLimit + (user.nai5DailyAdjustment || 0) - (user.nai5DailyUsage || 0)
+    return { weekly, dailyLimit, cap: weekly ? dailyLimit * 7 : dailyLimit, balance: Math.max(0, roundQuota(remaining)) }
+  }
+
+  getNai5BucketInfo(userId: string) {
+    return this.isNai5BucketEnabled() ? this.getNai5QuotaInfo(userId) : null
+  }
+
+  async adjustNai5Quota(userId: string, amount: number): Promise<string> {
+    if (!Number.isSafeInteger(amount * 10) || amount === 0) {
+      return '调整次数必须是非零数，最多保留一位小数'
     }
+    if (!this.userData[userId] || !this.isActiveMember(userId)) {
+      return `用户 ${userId} 当前没有有效会员卡`
+    }
+    const quota = this.getNai5QuotaInfo(userId)
+    if (!quota) return `用户 ${userId} 的会员档位不限 NAI5 次数，无需调整`
+
+    const user = this.userData[userId]
+    const reserved = Math.min(quota.balance, roundQuota(this.pendingNai5Usage[userId] || 0))
+    const balance = Math.max(reserved, roundQuota(quota.balance + amount))
+    if (balance > Number.MAX_SAFE_INTEGER / 10) return '调整后的 NAI5 次数过大'
+    if (balance !== quota.balance) {
+      if (quota.weekly) {
+        user.nai5Bucket = Math.min(balance, quota.cap)
+        user.nai5BucketBonus = Math.max(0, roundQuota(balance - quota.cap))
+      } else {
+        user.nai5DailyAdjustment = roundQuota(balance + (user.nai5DailyUsage || 0) - quota.dailyLimit)
+        // 当天尚未绘图时也要锚定日期，避免下次查询再次触发跨日清零。
+        user.lastUsed = Date.now()
+      }
+      if (!await this.syncUserToDB(userId)) {
+        return `用户 ${userId} 的 NAI5 余额已在内存调整为 ${balance} 次，写入数据库失败，请检查数据库日志`
+      }
+    }
+    const note = amount < 0 && reserved > 0 && quota.balance + amount < reserved
+      ? `（含队列已预占的 ${reserved} 次）` : ''
+    return `用户 ${userId} 的 NAI5 免费次数：${quota.balance} → ${balance} 次${note}`
   }
 
   /**
@@ -1433,12 +1486,10 @@ export class MembershipSystem {
       if (limit <= 0) { skipped++; continue } // 不限档无桶概念，无需补
 
       const user = this.userData[userId]
-      const cap = limit * 7
       const before = user.nai5Bucket || 0
-      const after = Math.min(cap, before + limit * safeDays)
-      if (after > before) topped++
+      this.depositNai5Bucket(user, limit, limit * safeDays)
+      if (user.nai5Bucket > before) topped++
       else overflow++
-      user.nai5Bucket = after
       await this.syncUserToDB(userId)
     }
 
@@ -1466,6 +1517,7 @@ export class MembershipSystem {
     const requested = Math.max(0, Math.round(amount))
     const value = cap > 0 ? Math.min(requested, cap) : requested
     this.userData[userId].nai5Bucket = value
+    this.userData[userId].nai5BucketBonus = 0
     await this.syncUserToDB(userId)
     const capNote = cap > 0 && requested > cap
       ? `（请求 ${requested} 超过当前 Lv${tier} 档上限 ${cap}，已按上限设置）`
@@ -1480,24 +1532,17 @@ export class MembershipSystem {
    * - 旧模式：日限按用户生效等级取值；日限为 0 表示不额外限制，全部走 Opus 免费档（标准分辨率不扣点）
    */
   getNai5OverageCount(userId: string, drawCount: number = 1, model?: string): number {
-    if (!this.config.membershipEnabled) return 0
-    const limit = this.getNai5DailyLimit(userId)
-    if (limit <= 0 || drawCount <= 0) return 0
-    if (!this.isActiveMember(userId)) return 0
+    if (!this.config.membershipEnabled || drawCount <= 0) return 0
+    const quota = this.getNai5QuotaInfo(userId)
+    if (!quota) return 0
 
     const weight = this.getNai5UsageWeight(model)
     // 剩余额度能覆盖多少张（按权重折算；防浮点误差加 1e-9）
     const freeCountOf = (available: number) =>
       Math.min(drawCount, Math.floor(available / weight + 1e-9))
 
-    if (this.isNai5BucketEnabled()) {
-      const bucket = this.userData[userId]?.nai5Bucket || 0
-      const available = Math.max(0, bucket - (this.pendingNai5Usage[userId] || 0))
-      return drawCount - freeCountOf(available)
-    }
-    const used = this.getNai5DailyUsage(userId) + (this.pendingNai5Usage[userId] || 0)
-    const remaining = Math.max(0, limit - used)
-    return drawCount - freeCountOf(remaining)
+    const available = Math.max(0, quota.balance - (this.pendingNai5Usage[userId] || 0))
+    return drawCount - freeCountOf(available)
   }
 
   shouldChargeNai5Overage(userId: string, model?: string, drawCount: number = 1): boolean {
@@ -1541,9 +1586,10 @@ export class MembershipSystem {
       const usage = Math.round(((this.userData[userId].nai5DailyUsage || 0) + add) * 10) / 10
       this.userData[userId].nai5DailyUsage = usage
       if (this.isNai5BucketEnabled()) {
-        // 周桶模式：从桶余额扣除（点数支付的次数从不扣桶）
-        const balance = Math.max(0, Math.round(((this.userData[userId].nai5Bucket || 0) - add) * 10) / 10)
-        this.userData[userId].nai5Bucket = balance
+        const user = this.userData[userId]
+        const bonus = user.nai5BucketBonus || 0
+        user.nai5BucketBonus = Math.max(0, roundQuota(bonus - add))
+        user.nai5Bucket = Math.max(0, roundQuota((user.nai5Bucket || 0) - Math.max(0, add - bonus)))
       }
       this.releaseNai5Usage(userId, add)
     }
