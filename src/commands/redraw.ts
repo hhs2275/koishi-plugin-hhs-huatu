@@ -45,6 +45,10 @@ export function registerRedraw(ctx: Context, config: Config, runtime: Runtime) {
             queueSystem.releaseRedrawLock()
             return session.text(error)
           }
+          if (lastTask.options._preciseRefImages?.length > config.maxPreciseRefImages) {
+            queueSystem.releaseRedrawLock()
+            return session.text('commands.novelai.messages.preciseref-limit', { max: config.maxPreciseRefImages })
+          }
         }
 
         if (config.membershipEnabled) {

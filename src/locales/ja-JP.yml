@@ -43,7 +43,7 @@ commands:
       charRef: キャラクターリファレンスを有効にする (v4.5モデルのみ)
       charRefMode: リファレンスモードを設定 (character, style, character&style、デフォルト character&style)
       charRefFidelity: 忠実度を設定 (0-1、デフォルト1)
-      preciseRef: "精密リファレンスは nai4-5 と nai4-5c、および NovelAI 公式のトークン認証またはログインを使う nai5 と nai5c に対応します。最大6枚。V5 では -P と -M を併用できません。-P と -p は -u より前に指定してください。"
+      preciseRef: "精密リファレンスを有効にします。対応モデルは nai4-5、nai4-5c、nai5、nai5c。最大 {max} 枚。V5 では -P と -M を併用できません。"
       preciseRefParams: |-
         画像1枚につき1組を送信順に指定し、組はセミコロンで区切ります。
               V5 は「モード,強度」。強度は 0～5、既定値は sco,1。
@@ -118,7 +118,8 @@ commands:
       preciseref-v5-params: "-p の指定が無効です。送信順に画像1枚につき「モード,強度」を1組指定してください。例：sc,2;o,1。モードは sco、sc/cs、co/oc、s、c、o（文字の順序は自由）、強度は 0～5、既定値は sco,1 です。"
       preciseref-v5-extra-params: "-p の組数が参照画像の枚数を超えています。組数を減らしてコマンドを再送するか、必要な枚数の参照画像を送信してください。"
       preciseref-v5-redraw-image: "V5 の参照画像リンクの期限が切れているか、アクセスできません。-P を付けてコマンドを再送し、参照画像をアップロードし直してください。"
-      preciseref-wait-image: 60秒以内に精密リファレンス画像を送信してください。「start」を送信して収集を終了するか、「cancel」を送信してタスクをキャンセルできます。最大6枚まで。
+      preciseref-wait-image: "60秒以内に参照画像を最大 {max} 枚送信してください。「start」で収集を終了し、「cancel」でキャンセルできます。"
+      preciseref-limit: "精密リファレンスは最大 {max} 枚です。参照画像や -p の組数を減らして、もう一度お試しください。"
       points-insufficient: ポイントが不足しています（現在 {0} ポイント、必要 {1} ポイント）、このタスクを実行できません。
       points-deducted: "、{0} ポイントを前もって消費しました"
       points-refunded: "、{0} ポイントが返還されました"

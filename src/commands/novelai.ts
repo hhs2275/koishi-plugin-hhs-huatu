@@ -155,7 +155,7 @@ export function registerNovelai(ctx: Context, config: Config, runtime: Runtime) 
     .option('batch', '-b <batch:option>', { fallback: 1, hidden: () => config.maxIterations <= 1 })
     .option('chars', '-K <chars>')
     .option('inpaint', '-M', { hidden: thirdParty })
-    .option('preciseRef', '-P', { hidden: thirdParty })  // 精准参考
+    .option('preciseRef', '-P', { hidden: thirdParty, params: { max: config.maxPreciseRefImages } })
     .option('preciseRefParams', '-p <params:string>', { hidden: thirdParty })  // 精准参考参数
 
     .action(async ({ session, options, name }, ...prompts) => {

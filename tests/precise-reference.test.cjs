@@ -18,7 +18,7 @@ const file = (color, width = 192, height = 192) =>
 const captions = p => p.director_reference_descriptions.map(x => x.caption.base_caption)
 
 async function fixture(model, params, count, overrides = {}) {
-  const files = await Promise.all(colors.slice(0, count).map(color => file(color)))
+  const files = await Promise.all(Array.from({ length: count }, (_, i) => file(colors[i % colors.length])))
   const zip = new (require('adm-zip'))()
   zip.addFile('test.png', files[0] || await file('red'))
   const requests = [], refunds = [], deductions = [], log = [], sent = [], downloads = []
@@ -141,6 +141,44 @@ test('V4.5 保留旧尺寸、强度和保真度换算', async () => {
   assert.deepEqual(p.director_reference_strength_values, [0.8])
   assert.deepEqual(p.director_reference_secondary_strength_values, [0.75])
   assert.equal((await sharp(Buffer.from(p.director_reference_images[0], 'base64')).metadata()).width, 1472)
+})
+
+test('精准参考张数配置默认 6 张，只接受正整数', () => {
+  const config = { type: 'token', token: 'test' }
+  assert.equal(Config(config).maxPreciseRefImages, 6)
+  for (const limit of [0, -1, 1.5, Infinity]) {
+    assert.throws(() => Config({ ...config, maxPreciseRefImages: limit }), /maxPreciseRefImages/)
+  }
+})
+
+test('V5 可提交超过 6 张参考图，重画遵守新的配置上限', async () => {
+  const f = await fixture('nai-v5-full', undefined, 9, { maxPreciseRefImages: 8 })
+  f.s.text = (key, params) => params?.max ? `${key}:${params.max}` : key
+  const run = commandRunner(f)
+  const params = 'c,1;s,2;o,3;sc,4;co,5;c,2;o,3;sc,4'
+  await run(`nai5 test image -P -p "${params}"`)
+  assert.equal(f.sent[0], `${messageKey('preciseref-wait-image')}:8`)
+  assert.equal(f.downloads.length, 8)
+  assert.equal(f.requests.length, 1)
+  const payload = f.requests[0].parameters
+  assert.equal(payload.director_reference_images.length, 8)
+  assert.deepEqual(payload.director_reference_strength_values, [1, 2, 3, 4, 5, 2, 3, 4])
+
+  f.runtime.config.maxPreciseRefImages = 7
+  assert.equal(await run('重画'), `${messageKey('preciseref-limit')}:7`)
+  assert.equal(f.requests.length, 1)
+})
+
+test('收图遵守较低的配置上限，超出上限的 V5 参数组会提前提示', async () => {
+  const f = await fixture('nai-v4-5-full', undefined, 3, { maxPreciseRefImages: 2 })
+  assert.equal(await runPreciseRefInteraction(f.runtime, f.s, f.options), undefined)
+  assert.equal(f.options._preciseRefImages.length, 2)
+  assert.equal(f.downloads.length, 2)
+
+  const denied = await fixture('nai-v5-full', 'c,1;s,2;o,3', 0, { maxPreciseRefImages: 2 })
+  denied.s.prompt = () => assert.fail('不应进入收图流程')
+  assert.equal(await runPreciseRefInteraction(denied.runtime, denied.s, denied.options), messageKey('preciseref-limit'))
+  assert.deepEqual(denied.sent, [])
 })
 
 test('从 Koishi 指令入口拦截第三方后端、Medium、V5 局部重绘和非法模式', async () => {

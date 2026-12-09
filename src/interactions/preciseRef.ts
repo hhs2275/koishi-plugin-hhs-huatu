@@ -12,7 +12,8 @@ export async function runPreciseRefInteraction(
 ): Promise<string | undefined> {
   if (!options.preciseRef) return
   const { ctx, config } = runtime
-  const message = (key: string) => session.text(`commands.novelai.messages.${key}`)
+  const maxLimit = config.maxPreciseRefImages
+  const message = (key: string, params?: object) => session.text(`commands.novelai.messages.${key}`, params)
 
   try {
     const currentModel = modelMap[options.model] || modelMap[config.model] || 'nai-diffusion-4-5-full'
@@ -21,13 +22,14 @@ export async function runPreciseRefInteraction(
 
     const isV5 = v5Reference.supports(currentModel)
     if (!isV5 && !modelSupportsCharacterReference(currentModel)) return message('charref-model-unsupported')
-    if (isV5 && !v5Reference.settings(options.preciseRefParams)) return message('preciseref-v5-params')
+    const params = isV5 ? v5Reference.settings(options.preciseRefParams) : []
+    if (!params) return message('preciseref-v5-params')
+    if (params.length > maxLimit) return message('preciseref-limit', { max: maxLimit })
 
     const collectedImages: { base64: string, url: string, width: number, height: number }[] = []
     let failedCount = 0
-    const maxLimit = v5Reference.MAX_REFERENCES
 
-    await session.send(message('preciseref-wait-image'))
+    await session.send(message('preciseref-wait-image', { max: maxLimit }))
 
     while (collectedImages.length + failedCount < maxLimit) {
       const reply = await session.prompt((s) => {
@@ -64,7 +66,7 @@ export async function runPreciseRefInteraction(
     }
 
     if (!collectedImages.length) return message('charref-no-image')
-    if (isV5 && !v5Reference.settings(options.preciseRefParams, collectedImages.length)) {
+    if (params.length > collectedImages.length) {
       return message('preciseref-v5-extra-params')
     }
     options._preciseRefImages = collectedImages

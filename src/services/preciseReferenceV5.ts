@@ -3,8 +3,6 @@ import type { Config } from '../config'
 import type { ImageData } from '../types'
 import { isNovelAIV5Model } from './opusQuota'
 
-export const MAX_REFERENCES = 6
-
 export function supports(model: string) {
   return model === 'nai-diffusion-5-full' || model === 'nai-diffusion-5-curated'
 }
@@ -27,13 +25,13 @@ function normalizeMode(value: string) {
   return [...'sco'].filter(letter => letters.has(letter)).join('')
 }
 
-export function settings(raw = '', count = MAX_REFERENCES) {
+export function settings(raw = '', count?: number) {
   const text = raw.replace(/["'“”‘’]/g, '').replace(/；/g, ';').replace(/，/g, ',').trim()
   // 只忽略末尾分隔符，中间的空组仍占一个位置并使用默认值。
   const groups = text ? text.replace(/;$/, '').split(';') : []
-  if (count < 1 || count > MAX_REFERENCES || groups.length > count) return
+  if (count !== undefined && (count < 1 || groups.length > count)) return
   const result: { mode: string, strength: number }[] = []
-  for (let index = 0; index < count; index++) {
+  for (let index = 0; index < (count ?? groups.length); index++) {
     const parts = (groups[index]?.trim() || 'sco').split(',').map(value => value.trim())
     const mode = modes.get(normalizeMode(parts[0] || 'sco'))
     const strength = parts[1] ? Number(parts[1]) : 1

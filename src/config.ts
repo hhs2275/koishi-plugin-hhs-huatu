@@ -269,6 +269,7 @@ export interface Config extends PromptConfig, ParamConfig {
   headers?: Dict<string>
   nsfw?: Computed<'disallow' | 'censor' | 'allow'>
   maxIterations?: number
+  maxPreciseRefImages: number
   maxRetryCount?: number
   requestTimeout?: number
   logTaskLifecycle?: boolean
@@ -590,6 +591,7 @@ export const Config = Schema.intersect([
     ]).description('输出方式。').default('default'),
     showTokenSuccessPrefix: Schema.boolean().description('是否在成功消息与图片前附加 token[n] 文案。').default(false),
     maxIterations: Schema.natural().description('允许的最大绘制次数。').default(1),
+    maxPreciseRefImages: Schema.natural().min(1).description('单次精准参考允许使用的最多图片张数。').default(6),
     maxRetryCount: Schema.natural().description('连接失败（请求未到达服务端）时的最大重试次数，重试带指数退避。请求超时与 429 等 HTTP 错误不会重试。').default(3),
     requestTimeout: Schema.number().role('time').description('当请求超过这个时间时会中止并提示超时。为避免与仍在服务端运行的生成撞车，超时不会自动重试。').default(Time.minute),
     logTaskLifecycle: Schema.boolean().description('记录每次生图任务的槽位派发/释放日志（每个任务 2 行，含 token 索引/耗时/结果），用于核对同一 token 的并发情况与排查 429。').default(false),

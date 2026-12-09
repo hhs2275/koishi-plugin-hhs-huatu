@@ -43,7 +43,7 @@ commands:
       charRef: Enable Character Reference (v4.5 models only)
       charRefMode: Set reference mode (character, style, character&style, default character&style)
       charRefFidelity: Set fidelity (0-1, default 1)
-      preciseRef: "Precise Reference for nai4-5 and nai4-5c, or nai5 and nai5c with official NovelAI token or login authentication. Up to 6 images. On V5, do not combine -P with -M. Put -P and -p before -u."
+      preciseRef: "Enable Precise Reference for nai4-5, nai4-5c, nai5, and nai5c. Up to {max} images. On V5, -P and -M cannot be combined."
       preciseRefParams: |-
         Use one group per image, in the order you send them. Separate groups with semicolons.
               V5 uses mode,strength (0–5), default sco,1.
@@ -120,7 +120,8 @@ commands:
       preciseref-v5-params: "Invalid -p settings. Use one mode,strength group per image, e.g. ‘sc,2;o,1’. Modes: sco, sc/cs, co/oc, s, c or o (letter order does not matter). Strength: 0–5. Default: sco,1."
       preciseref-v5-extra-params: "There are more -p groups than reference images. Resend the command with fewer groups or send enough reference images."
       preciseref-v5-redraw-image: "A V5 reference image link has expired or is unavailable. Send the command again with -P and re-upload your reference images."
-      preciseref-wait-image: "Please send precise reference images within 60 seconds. You can send \"start\" to finish collecting, or \"cancel\" to cancel the task, max 6 images."
+      preciseref-wait-image: "Send up to {max} reference images within 60 seconds. Send “start” to finish collecting or “cancel” to stop."
+      preciseref-limit: "Precise Reference accepts up to {max} images. Try again with fewer images or -p groups."
       points-insufficient: "Insufficient points (current: {0}, required: {1}), cannot execute this task."
       points-deducted: ", {0} points pre-deducted"
       points-refunded: ", {0} points refunded"  

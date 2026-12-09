@@ -43,7 +43,7 @@ commands:
       charRef: 啟用角色參考功能（僅支援 v4.5 模型）
       charRefMode: 設定參考模式 (character, style, character&style，預設 character&style)
       charRefFidelity: 設定保真度 (0-1，預設 1)
-      preciseRef: "精準參考：支援 nai4-5、nai4-5c，以及使用 NovelAI 官方權杖或登入後端的 nai5、nai5c。最多 6 張。V5 不可將 -P 與 -M 一起使用；請將 -P 和 -p 放在 -u 前面。"
+      preciseRef: "啟用精準參考：支援 nai4-5、nai4-5c，nai5、nai5c。最多 {max} 張。V5 中 -P 和 -M 不能同時使用。"
       preciseRefParams: |-
         每張圖一組，依傳送順序填寫，組別之間用分號隔開。
               V5 用「模式,強度」，強度 0–5，預設 sco,1。
@@ -120,7 +120,8 @@ commands:
       preciseref-v5-params: "-p 參數無效。請依圖片順序填寫，每張圖一組「模式,強度」，例如「sc,2;o,1」。可用 sco、sc/cs、co/oc、s、c、o（字母順序不限），強度 0–5，預設 sco,1。"
       preciseref-v5-extra-params: "-p 的參數組數多於參考圖張數。請重新傳送指令，減少參數組或補足參考圖。"
       preciseref-v5-redraw-image: "V5 參考圖連結已過期或無法存取。請重新傳送含 -P 的指令並上傳參考圖。"
-      preciseref-wait-image: 請在60秒內發送精準參考圖片。您可以發送"start"結束收集，發送"取消"取消任務，最多6張。
+      preciseref-wait-image: "請在 60 秒內傳送精準參考圖，最多 {max} 張。傳送「開始」結束收圖，傳送「取消」取消任務。"
+      preciseref-limit: "精準參考最多 {max} 張。請減少參考圖或 -p 參數組後再試。"
       points-insufficient: 您的點數不足（目前 {0} 點，需要 {1} 點），無法執行此任務。
       points-deducted: ，預扣除 {0} 點數
       points-refunded: ，已返還 {0} 點數  

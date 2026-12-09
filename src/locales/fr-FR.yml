@@ -43,7 +43,7 @@ commands:
       charRef: Activer la référence de personnage (modèles v4.5 uniquement)
       charRefMode: Définir le mode de référence (character, style, character&style, par défaut character&style)
       charRefFidelity: Définir la fidélité (0-1, par défaut 1)
-      preciseRef: "Référence précise pour nai4-5 et nai4-5c, ainsi que pour nai5 et nai5c avec l’authentification officielle NovelAI par jeton ou connexion. Jusqu’à 6 images. Sur V5, ne combinez pas -P et -M. Placez -P et -p avant -u."
+      preciseRef: "Active la référence précise pour nai4-5, nai4-5c, nai5 et nai5c. {max} images au maximum. V5 ne permet pas de combiner -P et -M."
       preciseRefParams: |-
         Un groupe par image, dans l’ordre d’envoi. Séparez les groupes par des points-virgules.
               V5 utilise « mode,force » (force de 0 à 5), avec sco,1 par défaut.
@@ -119,7 +119,8 @@ commands:
       preciseref-v5-params: "Paramètres -p invalides. Indiquez un groupe mode,force par image dans l’ordre d’envoi, par exemple « sc,2;o,1 ». Modes : sco, sc/cs, co/oc, s, c ou o (l’ordre des lettres est libre). Force : 0–5. Par défaut : sco,1."
       preciseref-v5-extra-params: "Il y a plus de groupes -p que d’images de référence. Relancez la commande avec moins de groupes ou envoyez assez d’images de référence."
       preciseref-v5-redraw-image: "Le lien d’une image de référence V5 a expiré ou est indisponible. Relancez la commande avec -P et renvoyez les images de référence."
-      preciseref-wait-image: "Veuillez envoyer les images de référence précises dans les 60 secondes. Vous pouvez envoyer \"start\" pour terminer la collecte, ou \"cancel\" pour annuler la tâche, max 6 images."
+      preciseref-wait-image: "Envoyez jusqu’à {max} images de référence en 60 secondes. Envoyez « start » pour terminer la collecte ou « cancel » pour annuler."
+      preciseref-limit: "La référence précise accepte {max} images au maximum. Réessayez avec moins d’images ou de groupes -p."
       points-insufficient: "Points insuffisants (actuel : {0}, requis : {1}), impossible d'exécuter cette tâche."
       points-deducted: ", {0} points pré-déduits"
       points-refunded: ", {0} points remboursés"

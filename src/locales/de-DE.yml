@@ -43,7 +43,7 @@ commands:
       charRef: Charakter-Referenz aktivieren (nur v4.5 Modelle)
       charRefMode: Referenzmodus festlegen (character, style, character&style, Standard character&style)
       charRefFidelity: Wiedergabetreue festlegen (0-1, Standard 1)
-      preciseRef: "Präzise Referenz für nai4-5 und nai4-5c sowie für nai5 und nai5c mit offizieller NovelAI-Token- oder Login-Authentifizierung. Bis zu 6 Bilder. Bei V5 -P nicht mit -M kombinieren. -P und -p vor -u setzen."
+      preciseRef: "Präzise Referenz für nai4-5, nai4-5c, nai5 und nai5c aktivieren. Bis zu {max} Bilder. In V5 sind -P und -M nicht kombinierbar."
       preciseRefParams: |-
         Pro Bild eine Gruppe in Sendereihenfolge angeben und die Gruppen mit Semikolons trennen.
               V5 verwendet „Modus,Stärke“ (Stärke 0–5). Standard ist sco,1.
@@ -119,7 +119,8 @@ commands:
       preciseref-v5-params: "Ungültige -p-Parameter. Geben Sie in Bildreihenfolge je Bild eine Gruppe im Format Modus,Stärke an, etwa „sc,2;o,1“. Modi: sco, sc/cs, co/oc, s, c oder o (beliebige Buchstabenreihenfolge). Stärke: 0–5. Standard: sco,1."
       preciseref-v5-extra-params: "Es gibt mehr -p-Gruppen als Referenzbilder. Senden Sie den Befehl erneut mit weniger Gruppen oder senden Sie genügend Referenzbilder."
       preciseref-v5-redraw-image: "Ein V5-Referenzbildlink ist abgelaufen oder nicht verfügbar. Senden Sie den Befehl erneut mit -P und laden Sie die Referenzbilder erneut hoch."
-      preciseref-wait-image: "Bitte senden Sie präzise Referenzbilder innerhalb von 60 Sekunden. Sie können \"start\" senden, um die Sammlung zu beenden, oder \"cancel\", um die Aufgabe abzubrechen (max. 6 Bilder)."
+      preciseref-wait-image: "Senden Sie innerhalb von 60 Sekunden bis zu {max} Referenzbilder. Senden Sie „start“ zum Abschließen oder „cancel“ zum Abbrechen."
+      preciseref-limit: "Präzise Referenz akzeptiert bis zu {max} Bilder. Versuchen Sie es erneut mit weniger Bildern oder -p-Gruppen."
       points-insufficient: "Unzureichende Punkte (aktuell: {0}, erforderlich: {1}), diese Aufgabe kann nicht ausgeführt werden."
       points-deducted: ", {0} Punkte vorab abgezogen"
       points-refunded: ", {0} Punkte erstattet"
