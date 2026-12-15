@@ -69,7 +69,10 @@ commands:
       pending: 目前總佇列：{0} 個任務 | 你的佇列：{1} 個任務
       exceed-redraw-limit: 超出最大重畫數量限制 ({0})
       invalid-size: 增強功能僅適用於生成的圖像。普通的 img2img 請直接使用「約稿」而不是「增強」。
-      invalid-resolution: 非法的圖像尺寸。寬高必須都為 64 的倍數。
+      invalid-resolution: "尺寸格式無效。請用正整數指定寬和高，例如 -r 832x1216。"
+      size-exceeded: "目前尺寸 {width}x{height}，總像素數必須小於 {limit}。建議使用 -r {recommended}。"
+      side-exceeded: "目前尺寸 {width}x{height}，寬和高均不能超過 {limit} 像素。建議使用 -r {recommended}。"
+      invalid-size-limits: "目前尺寸限制無法容納 64x64 的圖片，請聯絡管理員調整限制。"
       custom-resolution-unsupported: 不支援自訂圖像尺寸。
       file-too-large: 檔案體積過大。
       unsupported-file-type: 不支援的檔案格式
@@ -97,9 +100,7 @@ commands:
       tier-active-unlimited: 您目前是 Lv{0} 會員，可無限次使用。
       non-member-usage: 您目前是普通使用者，每日可使用{0}次，今日已使用{1}次，剩餘{2}次。
       cooldown: 繪圖CD中，請等待{0}秒後再試。
-      size-exceeded: "圖片尺寸超過設定的最大像素限制（目前尺寸：{0}x{1}）。請使用 -r 指令縮小圖片，推薦使用 -r {2}x{3}。"
       inpaint-step1: 已將原圖調暗（目前尺寸：{0}x{1}{2}），請使用畫圖工具在需要重繪的區域塗上白色，然後在120秒內發送回來。
-      inpaint-size-exceeded: "圖片尺寸超過設定的最大像素限制（目前尺寸：{0}x{1}）。請使用 -r 指令縮小圖片，推薦使用 -r {2}x{3}。"
       inpaint-cost-info: "，預計花費：{0}點數"
       inpaint-step2: 請發送塗好白色區域的圖像
       inpaint-timeout: 等待逾時，局部重繪已取消。

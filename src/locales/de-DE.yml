@@ -71,7 +71,10 @@ commands:
       pending: "Gesamtwarteschlange: {0} Aufgaben | Ihre Warteschlange: {1} Aufgaben"
       exceed-redraw-limit: Maximales Neuzeichnungslimit überschritten ({0})
       invalid-size: Die Verbesserungsfunktion ist nur für generierte Bilder verfügbar. Für normales img2img verwenden Sie bitte „malen" statt „verbessern".
-      invalid-resolution: Ungültige Bildgröße. Breite und Höhe müssen Vielfache von 64 sein.
+      invalid-resolution: "Breite und Höhe müssen positive ganze Zahlen sein, z. B. -r 832x1216."
+      size-exceeded: "Die Bildgröße {width}x{height} muss unter {limit} Pixeln bleiben. Versuche -r {recommended}."
+      side-exceeded: "Die Bildgröße {width}x{height} überschreitet die Grenze von {limit} Pixeln pro Seite. Versuche -r {recommended}."
+      invalid-size-limits: "Die aktuellen Grenzen lassen kein Bild mit 64x64 Pixeln zu. Bitte kontaktiere den Administrator."
       custom-resolution-unsupported: Benutzerdefinierte Bildgröße wird nicht unterstützt.
       file-too-large: Datei zu groß.
       unsupported-file-type: Nicht unterstütztes Dateiformat

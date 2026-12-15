@@ -1,6 +1,6 @@
 // 重画命令与快捷中间件：基于上次任务参数重复生成
 import { Context, h } from 'koishi'
-import { Config, modelMap, orientMap } from '../config'
+import { Config, defaultResolution, modelMap, resolutionError } from '../config'
 import { handleError, Runtime } from '../runtime'
 import { calculateTaskPointsCost, getTaskDrawCount } from '../services/points'
 import { usageError as v5ReferenceUsageError } from '../services/preciseReferenceV5'
@@ -91,38 +91,27 @@ export function registerRedraw(ctx: Context, config: Config, runtime: Runtime) {
           return session.text('commands.novelai.messages.exceed-user-queue', [config.maxUserQueueSize])
         }
 
+        const lastOptions = lastTask.options || {}
+        const size = lastOptions.resolution ?? defaultResolution(session, config)
+        const error = resolutionError(session, config, size)
+        if (error) {
+          queueSystem.releaseRedrawLock()
+          return session.text(error.path, error.param)
+        }
+
         // ===== 重画点数预扣（按当前 nai5 日限逐张重算，不能复用上次免费单价） =====
         let redrawDeductedPoints = 0
         let redrawPerTask: number[] = []
         let redrawFreePerTask: number[] = []
         let nai5Overage = false
         if (config.membershipEnabled && config.pointsEnabled) {
-          let resWidth = 832, resHeight = 1216
-          const lastOptions = lastTask.options || {}
-          if (lastOptions.inpaint && lastOptions._alignedWidth && lastOptions._alignedHeight) {
-            resWidth = lastOptions._alignedWidth
-            resHeight = lastOptions._alignedHeight
-          } else if (lastOptions.resolution) {
-            resWidth = lastOptions.resolution.width || 832
-            resHeight = lastOptions.resolution.height || 1216
-          } else {
-            const res = session.resolve(config.resolution)
-            if (typeof res === 'string' && orientMap[res]) {
-              resWidth = orientMap[res].width
-              resHeight = orientMap[res].height
-            } else if (res && typeof res === 'object') {
-              resWidth = (res as any).width || 832
-              resHeight = (res as any).height || 1216
-            }
-          }
-
           const imgUrl_check = h.select(session.elements ?? [], 'img').length > 0
             || /<img\b[^>]*?>/i.test(lastTask.input || '')
             || lastOptions.inpaint
           const preciseRefCount = lastOptions._preciseRefImages?.length || 0
           const drawCount = getTaskDrawCount(lastOptions, repeatCount)
           const cost = calculateTaskPointsCost(
-            runtime, session, lastOptions, resWidth, resHeight, !!lastOptions.inpaint || imgUrl_check, preciseRefCount,
+            runtime, session, lastOptions, size.width, size.height, !!lastOptions.inpaint || imgUrl_check, preciseRefCount,
             userId, lastOptions.model || config.model, drawCount,
           )
           const imagesPerTask = Math.max(1, Math.floor(drawCount / repeatCount))

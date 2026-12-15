@@ -1,9 +1,9 @@
 // novelai 主绘图命令（含快捷别名、选项解析）与 upscale 子命令
 import { Context, h, Session, trimSlash } from 'koishi'
-import { Config, modelMap, models, orientMap, sampler, scheduler, upscalers } from '../config'
+import { Config, defaultResolution, modelMap, models, parseResolution, resolutionError, sampler, scheduler, upscalers } from '../config'
 import * as v5Reference from '../services/preciseReferenceV5'
 import { ImageData, StableDiffusionWebUI } from '../types'
-import { clampToNAILimit, download, extractImages, forceDataPrefix, NetworkError } from '../utils'
+import { download, extractImages, forceDataPrefix, NetworkError } from '../utils'
 import { Runtime } from '../runtime'
 import { runInpaintInteraction } from '../interactions/inpaint'
 import { runPreciseRefInteraction } from '../interactions/preciseRef'
@@ -26,7 +26,7 @@ function extractOptionsFromUndesired(undesired: string): { cleanedUndesired: str
     { pattern: /-K\s+(\S+)/g, key: 'chars' },
     { pattern: /-m\s+(\w+)/g, key: 'model' },
     { pattern: /-s\s+(\w+)/g, key: 'sampler' },
-    { pattern: /-r\s+([\w\d]+)/g, key: 'resolution' },
+    { pattern: /-r\s+(\S+)/g, key: 'resolution' },
     { pattern: /-o\s+(\w+)/g, key: 'output' },
     { pattern: /-O\s*/g, key: 'override', value: true },
     { pattern: /-x\s+(\d+)/g, key: 'seed' },
@@ -123,7 +123,7 @@ export function registerNovelai(ctx: Context, config: Config, runtime: Runtime) 
     .shortcut('enhance', { i18n: true, fuzzy: true, options: { enhance: true } })
     .option('enhance', '-e', { hidden: some(thirdParty, noImage) })
     .option('model', '-m <model>', { type: models, hidden: thirdParty })
-    .option('resolution', '-r <resolution>', { type: resolution })
+    .option('resolution', '-r <resolution>', { type: parseResolution })
     .option('output', '-o', { type: ['minimal', 'default', 'verbose'] })
     .option('override', '-O')
     .option('sampler', '-s <sampler>')
@@ -177,6 +177,9 @@ export function registerNovelai(ctx: Context, config: Config, runtime: Runtime) 
         options.undesired = cleanedUndesired
 
         // 将提取的选项合并到 options 中
+        if (extractedOptions.resolution !== undefined) {
+          extractedOptions.resolution = resolution(extractedOptions.resolution, session)
+        }
         Object.assign(options, extractedOptions)
 
         // 调试日志
@@ -222,6 +225,12 @@ export function registerNovelai(ctx: Context, config: Config, runtime: Runtime) 
         const error = v5Reference.usageError(modelMap[options.model || config.model], config.type, options.inpaint)
         if (error) return session.text(error)
       }
+      // 未指定 -r 的局部重绘要等读取原图后再检查。
+      if (!options.inpaint) options.resolution ??= defaultResolution(session, config)
+      if (options.resolution) {
+        const error = resolutionError(session, config, options.resolution)
+        if (error) return session.text(error.path, error.param)
+      }
       const inpaintResult = await runInpaintInteraction(runtime, session, options, input)
       if (inpaintResult.error) return inpaintResult.error
       input = inpaintResult.input
@@ -236,35 +245,7 @@ export function registerNovelai(ctx: Context, config: Config, runtime: Runtime) 
         return session.text(`commands.novelai.messages.${msgKey}`, params.map(p => parseInt(p) || p))
       }
 
-      // ========== 提取目标尺寸计算（用于尺寸限制检查和点数计算） ==========
-      let resWidth = 832, resHeight = 1216
-
-      // 局部重绘时优先使用实际的对齐后尺寸（这才是真正发给 API 的尺寸）
-      if (options.inpaint && (options as any)._alignedWidth && (options as any)._alignedHeight) {
-        resWidth = (options as any)._alignedWidth
-        resHeight = (options as any)._alignedHeight
-      } else if (options.resolution) {
-        resWidth = options.resolution.width || 832
-        resHeight = options.resolution.height || 1216
-      } else {
-        const res = session.resolve(config.resolution)
-        if (typeof res === 'string' && orientMap[res]) {
-          resWidth = orientMap[res].width
-          resHeight = orientMap[res].height
-        } else if (res && typeof res === 'object') {
-          resWidth = (res as any).width || 832
-          resHeight = (res as any).height || 1216
-        }
-      }
-
-      // ========== NovelAI 最大像素限制检查（进入队列前统一拦截） ==========
-      if (['login', 'token'].includes(config.type)) {
-        const maxPixels = session.resolve(config.maxPixels) ?? 3211264
-        const naiClamped = clampToNAILimit(resWidth, resHeight, maxPixels)
-        if (naiClamped.clamped) {
-          return session.text('commands.novelai.messages.size-exceeded', [resWidth, resHeight, naiClamped.recommendedWidth, naiClamped.recommendedHeight])
-        }
-      }
+      const { width: resWidth, height: resHeight } = options.resolution
 
       // ========== 点数计算与预扣 ==========
       let pointsCost = 0
@@ -391,15 +372,20 @@ export function registerNovelai(ctx: Context, config: Config, runtime: Runtime) 
     .intersect(useBackend('sd-webui'))
     .intersect(useFilter(config.features.upscale))
     .command('novelai.upscale')
+    .userFields(['authority'])
     .shortcut('upscale', { i18n: true, fuzzy: true })
     .option('scale', '-s <scale:number>', { fallback: 2 })
-    .option('resolution', '-r <resolution>', { type: resolution })
+    .option('resolution', '-r <resolution>', { type: parseResolution })
     .option('crop', '-C, --no-crop', { value: false, fallback: true })
     .option('upscaler', '-1 <upscaler>', { type: upscalers })
     .option('upscaler2', '-2 <upscaler2>', { type: upscalers })
     .option('visibility', '-v <visibility:number>')
     .option('upscaleFirst', '-f', { fallback: false })
     .action(async ({ session, options }, input) => {
+      if (options.resolution) {
+        const error = resolutionError(session, config, options.resolution)
+        if (error) return session.text(error.path, error.param)
+      }
       let imgUrl: string
       // 官方方式：从元素树取图（attrs.src 已反转义）；文本中手写的 <img> 标记作兜底
       const [imageElement] = h.select(session.elements ?? [], 'img')

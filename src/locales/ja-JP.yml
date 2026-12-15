@@ -70,7 +70,10 @@ commands:
       pending: "合計キュー: {0} 件のタスク | あなたのキュー: {1} 件のタスク"
       exceed-redraw-limit: 最大再描画数を超えました ({0})
       invalid-size: 向上機能は生成された画像にのみ使用できます。
-      invalid-resolution: 無効な画像サイズ。幅と高さはどちらも64の倍数である必要があります。
+      invalid-resolution: "幅と高さを正の整数で指定してください。例：-r 832x1216"
+      size-exceeded: "現在のサイズは {width}x{height} です。総画素数は {limit} 未満にしてください。推奨サイズは -r {recommended} です。"
+      side-exceeded: "現在のサイズは {width}x{height} です。幅と高さはそれぞれ {limit} ピクセル以下にしてください。推奨サイズは -r {recommended} です。"
+      invalid-size-limits: "現在の制限では 64x64 の画像も生成できません。管理者に連絡してください。"
       custom-resolution-unsupported: カスタム画像サイズはサポートされていません。
       file-too-large: ファイルが大きすぎます。
       unsupported-file-type: サポートされていないファイル形式

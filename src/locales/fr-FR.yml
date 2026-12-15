@@ -71,7 +71,10 @@ commands:
       pending: "File d'attente totale : {0} tâches | Votre file d'attente : {1} tâches"
       exceed-redraw-limit: Limite de redessin maximum dépassée ({0})
       invalid-size: La fonction d'amélioration ne fonctionne qu'avec les images générées. Pour img2img normal, veuillez utiliser « dessiner » au lieu de « améliorer ».
-      invalid-resolution: Taille d'image invalide. La largeur et la hauteur doivent toutes deux être des multiples de 64.
+      invalid-resolution: "Utilisez des entiers positifs pour la largeur et la hauteur, par exemple -r 832x1216."
+      size-exceeded: "La taille {width}x{height} doit rester sous le seuil de {limit} pixels. Essayez -r {recommended}."
+      side-exceeded: "La taille {width}x{height} dépasse la limite de {limit} pixels par côté. Essayez -r {recommended}."
+      invalid-size-limits: "Les limites actuelles ne permettent pas une image de 64x64. Contactez votre administrateur."
       custom-resolution-unsupported: La taille d'image personnalisée n'est pas prise en charge.
       file-too-large: Fichier trop volumineux.
       unsupported-file-type: Format de fichier non pris en charge

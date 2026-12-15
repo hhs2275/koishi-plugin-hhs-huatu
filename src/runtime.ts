@@ -1,6 +1,6 @@
-import { Computed, Context, Dict, Quester, Session, SessionError } from 'koishi'
-import { Config, orientMap } from './config'
-import { Size, closestMultiple, createContextWithRuntime, login } from './utils'
+import { Computed, Context, Dict, Quester, Session } from 'koishi'
+import { Config, resolution } from './config'
+import { Size, createContextWithRuntime, login } from './utils'
 import { QueueSystem } from './queueSystem'
 import { MembershipSystem } from './membershipSystem'
 import { UserData } from './types'
@@ -116,18 +116,6 @@ export function createRuntime(ctx: Context, config: Config): Runtime {
     throw new Error()
   }
 
-  const resolution = (source: string, session: Session<'authority'>): Size => {
-    if (source in orientMap) return orientMap[source]
-    const cap = source.match(/^(\d+)[x×X*](\d+)$/i)
-    if (!cap) throw new Error()
-    const width = closestMultiple(+cap[1])
-    const height = closestMultiple(+cap[2])
-    if (Math.max(width, height) > session.resolve(config.maxResolution || Infinity)) {
-      throw new SessionError('commands.novelai.messages.invalid-resolution')
-    }
-    return { width, height, custom: true }
-  }
-
   // 初始化token使用状态
   syncTokenUsage()
 
@@ -154,7 +142,7 @@ export function createRuntime(ctx: Context, config: Config): Runtime {
     noImage,
     some,
     step,
-    resolution,
+    resolution: (source, session) => resolution(source, session, config),
     initQueueSystem,
   }
 }

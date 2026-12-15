@@ -1,7 +1,5 @@
-import { Computed, Dict, Schema, Session, Time } from 'koishi'
-import { Size } from './utils'
-import { closestMultiple } from './utils'
-import { SessionError } from 'koishi'
+import { Computed, Dict, Schema, Session, SessionError, Time } from 'koishi'
+import { clampToNAILimit, closestMultiple, DEFAULT_MAX_PIXELS, Size } from './utils'
 import { TierBenefit } from './types'
 
 const options: Computed.Options = {
@@ -365,25 +363,45 @@ export const sizeNameMap = {
   'square': 'square',
 } as const
 
-export const resolution = (source: string, session: Session<'authority'>, config: Config): Size => {
-  // 先尝试匹配中文名称
-  const mappedSize = sizeNameMap[source]
-  if (mappedSize) {
-    return orientMap[mappedSize]
-  }
-
-  // 如果不是中文名称，按原来的逻辑处理
-  if (source in orientMap) return orientMap[source]
-  const cap = source.match(/^(\d+)[x×](\d+)$/)
-  if (!cap) throw new Error()
-  const width = closestMultiple(+cap[1])
-  const height = closestMultiple(+cap[2])
-  if (Math.max(width, height) > session.resolve(config.maxResolution || Infinity)) {
+// Koishi 解析选项时会丢弃 SessionError 的参数，带上限和推荐值的提示放在 action 中。
+export function parseResolution(source: string): Size {
+  if (Object.hasOwn(orientMap, source)) return orientMap[source]
+  const cap = source.match(/^(\d+)[x×X*](\d+)$/)
+  if (!cap || ![+cap[1], +cap[2]].every(n => Number.isSafeInteger(n) && n > 0)) {
     throw new SessionError('commands.novelai.messages.invalid-resolution')
   }
-  return { width, height, custom: true }
+  return { width: closestMultiple(+cap[1]), height: closestMultiple(+cap[2]), custom: true }
 }
 
+export function resolutionError(session: Session<'authority'>, config: Config, { width, height }: Size) {
+  const maxResolution = session.resolve(config.maxResolution) || 0
+  const maxPixels = ['login', 'token'].includes(config.type)
+    ? session.resolve(config.maxPixels) ?? DEFAULT_MAX_PIXELS
+    : Infinity
+  const result = clampToNAILimit(width, height, maxPixels, maxResolution)
+  if (!result.clamped) return
+  if (!result.recommendedWidth || !result.recommendedHeight) {
+    return new SessionError('commands.novelai.messages.invalid-size-limits')
+  }
+  const sideExceeded = maxResolution > 0 && Math.max(width, height) > maxResolution
+  const key = sideExceeded ? 'side-exceeded' : 'size-exceeded'
+  return new SessionError('commands.novelai.messages.' + key, {
+    width, height, limit: sideExceeded ? maxResolution : maxPixels,
+    recommended: result.recommendedWidth + 'x' + result.recommendedHeight,
+  })
+}
+
+export function resolution(source: string, session: Session<'authority'>, config: Config): Size {
+  const size = parseResolution(source)
+  const error = resolutionError(session, config, size)
+  if (error) throw error
+  return size
+}
+
+export function defaultResolution(session: Session<'authority'>, config: Config): Size {
+  const size = session.resolve(config.resolution)
+  return (typeof size === 'string' ? orientMap[size] : size) ?? orientMap.portrait
+}
 
 export const Config = Schema.intersect([
 
@@ -577,8 +595,8 @@ export const Config = Schema.intersect([
     strength: Schema.computed(Schema.number(), options).min(0).max(1).description('默认的重绘强度。').default(0.7),
     noise: Schema.computed(Schema.number(), options).min(0).max(1).description('默认的重绘添加噪声强度。').default(0.2),
     resolution: Schema.computed(Schema.union(['portrait', 'landscape', 'square']), options).description('默认生成的图片尺寸。').default('portrait'),
-    maxResolution: Schema.computed(Schema.natural(), options).description('允许生成的宽高最大值。').default(1920),
-    maxPixels: Schema.computed(Schema.natural(), options).description('允许生成的最大总像素数(novelai不能大于等于1792x1792,否则会400错误)。').default(3211264),
+    maxResolution: Schema.computed(Schema.natural(), options).description('宽高各自的上限（像素），0 表示不限制单边长度。').default(0),
+    maxPixels: Schema.computed(Schema.natural(), options).description('NovelAI 图片的总像素数（宽 × 高）必须小于此值。').default(DEFAULT_MAX_PIXELS),
   }),
 
   PromptConfig,

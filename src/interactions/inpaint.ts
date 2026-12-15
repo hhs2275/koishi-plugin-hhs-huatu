@@ -2,7 +2,8 @@
 import { h, Session } from 'koishi'
 import { Runtime } from '../runtime'
 import { ImageData } from '../types'
-import { clampToNAILimit, darkenImage, download, extractImages, extractMaskWithAntiArtifact, NetworkError } from '../utils'
+import { resolutionError } from '../config'
+import { alignTo64, darkenImage, download, extractImages, extractMaskWithAntiArtifact, NetworkError } from '../utils'
 import { calculateTaskPointsCost, getTaskDrawCount } from '../services/points'
 
 /**
@@ -73,26 +74,15 @@ export async function runInpaintInteraction(
             image = await download(ctx, imgUrl)
           }
 
-          // 3. 确定最终尺寸：如果用户指定了 -r，使用 -r 的尺寸；否则使用原图尺寸
-          let targetWidth: number | undefined
-          let targetHeight: number | undefined
-          if (options.resolution) {
-            targetWidth = options.resolution.width
-            targetHeight = options.resolution.height
-          }
+          // 3. 优先使用 -r，否则继承原图尺寸并向上对齐。
+          const source = options.resolution ?? await require('sharp')(Buffer.from(image.buffer)).metadata()
+          const alignedWidth = alignTo64(source.width)
+          const alignedHeight = alignTo64(source.height)
+          const size = { width: alignedWidth, height: alignedHeight }
 
           // 4. 检查尺寸并预估点数
-          const sharp = require('sharp')
-          const metadata = await sharp(Buffer.from(image.buffer)).metadata()
-          const alignTo64 = (size: number) => Math.ceil(size / 64) * 64
-          const alignedWidth = targetWidth ? alignTo64(targetWidth) : alignTo64(metadata.width)
-          const alignedHeight = targetHeight ? alignTo64(targetHeight) : alignTo64(metadata.height)
-
-          const maxPixels = session.resolve(config.maxPixels) ?? 3211264
-          const clamped = clampToNAILimit(alignedWidth, alignedHeight, maxPixels)
-          if (clamped.clamped) {
-            return { input, error: session.text('commands.novelai.messages.inpaint-size-exceeded', [alignedWidth, alignedHeight, clamped.recommendedWidth, clamped.recommendedHeight]) }
-          }
+          const error = resolutionError(session, config, size)
+          if (error) return { input, error: session.text(error.path, error.param) }
 
           let costInfo = ''
           if (config.pointsEnabled) {
@@ -104,7 +94,7 @@ export async function runInpaintInteraction(
             costInfo = session.text('commands.novelai.messages.inpaint-cost-info', [pointsCost])
           }
 
-          const darkenResult = await darkenImage(image, 0.5, targetWidth, targetHeight) as any
+          const darkenResult = await darkenImage(image, 0.5, alignedWidth, alignedHeight)
 
           // 5. 发送调暗后的图片给用户
           await session.send(h('', [
@@ -150,18 +140,19 @@ export async function runInpaintInteraction(
             darkenResult.alignedHeight
           )
 
-            // 10. 保存 URL 到 options 中（供重画功能使用，避免存储 Base64 占用内存）
-            ; (options as any)._originalUrl = imgUrl
-            ; (options as any)._maskUrl = maskUrl
+          // 重画会清理 _alignedWidth/Height，保留实际尺寸供重新校验和计费。
+          options.resolution = size
 
-            // 11. 保存遮罩和原图到options中（这些会传递给 generateImage）
-            ; (options as any)._maskBase64 = maskBase64
-            ; (options as any)._originalBase64 = darkenResult.originalBuffer.toString('base64')
-            ; (options as any)._alignedWidth = darkenResult.alignedWidth
-            ; (options as any)._alignedHeight = darkenResult.alignedHeight
+          // 10. 重画复用 URL，首次生成直接使用处理好的图片和遮罩。
+          options._originalUrl = imgUrl
+          options._maskUrl = maskUrl
+          options._maskBase64 = maskBase64
+          options._originalBase64 = darkenResult.originalBuffer.toString('base64')
+          options._alignedWidth = alignedWidth
+          options._alignedHeight = alignedHeight
 
           if (config.debugLog) {
-            ctx.logger.info(`[Inpaint] 交互完成，成功提取遮罩，尺寸: ${darkenResult.alignedWidth}x${darkenResult.alignedHeight}，mask大小: ${maskBase64.length} 字节${darkenResult.sizeClamped ? '（已自动缩小）' : ''}`)
+            ctx.logger.info(`[Inpaint] 交互完成，成功提取遮罩，尺寸: ${darkenResult.alignedWidth}x${darkenResult.alignedHeight}，mask大小: ${maskBase64.length} 字节`)
           }
         } catch (err) {
           ctx.logger.error(err)

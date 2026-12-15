@@ -70,7 +70,10 @@ commands:
       pending: "Total queue: {0} tasks | Your queue: {1} tasks"
       exceed-redraw-limit: Exceeded maximum redraw limit ({0})
       invalid-size: The enhance feature only works with generated images. For normal img2img, please use "draw" instead of "enhance".
-      invalid-resolution: Invalid image size. Width and height must both be multiples of 64.
+      invalid-resolution: "Enter a positive integer width and height, e.g. -r 832x1216."
+      size-exceeded: "Image size {width}x{height} must have fewer than {limit} pixels. Try -r {recommended}."
+      side-exceeded: "Image size {width}x{height} exceeds the limit of {limit} pixels per side. Try -r {recommended}."
+      invalid-size-limits: "The current limits cannot fit a 64x64 image. Contact the administrator."
       custom-resolution-unsupported: Custom image size is not supported.
       file-too-large: File too large.
       unsupported-file-type: Unsupported file format
