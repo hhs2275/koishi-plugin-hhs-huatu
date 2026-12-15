@@ -75,9 +75,13 @@ commands:
       size-exceeded: "当前尺寸 {width}x{height}，总像素数必须小于 {limit}。推荐使用 -r {recommended}。"
       side-exceeded: "当前尺寸 {width}x{height}，宽和高均不能超过 {limit} 像素。推荐使用 -r {recommended}。"
       invalid-size-limits: "当前尺寸限制无法容纳 64x64 的图片，请联系管理员调整限制。"
+      inpaint-size-exceeded: "当前尺寸 {width}x{height}，总像素数必须小于 {limit}。"
+      inpaint-side-exceeded: "当前尺寸 {width}x{height}，宽和高均不能超过 {limit} 像素。"
+      inpaint-priority: "分辨率优先 -r {width}x{height}{cost}。"
+      inpaint-current: "当前尺寸 {width}x{height}{cost}。"
       inpaint-standard: "常规尺寸 {command}{cost}。"
-      inpaint-standard-same: "（常规尺寸{cost}）"
-      inpaint-standard-free: "，预计 0 点"
+      inpaint-standard-next: "常规尺寸 {command}{cost}（下次重绘可用）。"
+      inpaint-cost-info: "，预计 {points} 点"
       inpaint-standard-overage: "，NAI5 免费额度不足，预计 {points} 点"
       inpaint-reference-cost: "，精准参考另计点数"
       custom-resolution-unsupported: 不支持自定义图片尺寸。
@@ -110,8 +114,7 @@ commands:
       non-member-usage: 您当前是普通用户，每日可使用{0}次，今日已使用{1}次，剩余{2}次。
       cooldown: 绘图CD中，请等待{0}秒后再试。
       inpaint-wait-image: 请在60秒内发送需要局部重绘的原图。
-      inpaint-step1: 已将原图调暗（当前尺寸：{0}x{1}{2}），请使用画图工具在需要重绘的区域涂上白色，然后在120秒内发送回来。
-      inpaint-cost-info: "，预计花费：{0}点数"
+      inpaint-step1: "已将原图调暗。请把需要重绘的区域涂白，并在 120 秒内发回图片。"
       inpaint-step2: 请发送涂好白色区域的图片
       inpaint-timeout: 等待超时，局部重绘已取消。
       inpaint-no-mask: 未检测到图片，局部重绘已取消。

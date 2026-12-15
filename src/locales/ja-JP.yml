@@ -74,9 +74,13 @@ commands:
       size-exceeded: "現在のサイズは {width}x{height} です。総画素数は {limit} 未満にしてください。推奨サイズは -r {recommended} です。"
       side-exceeded: "現在のサイズは {width}x{height} です。幅と高さはそれぞれ {limit} ピクセル以下にしてください。推奨サイズは -r {recommended} です。"
       invalid-size-limits: "現在の制限では 64x64 の画像も生成できません。管理者に連絡してください。"
+      inpaint-size-exceeded: "現在のサイズは {width}x{height} です。総画素数は {limit} 未満にしてください。"
+      inpaint-side-exceeded: "現在のサイズは {width}x{height} です。幅と高さはそれぞれ {limit} ピクセル以下にしてください。"
+      inpaint-priority: "解像度優先 -r {width}x{height}{cost}。"
+      inpaint-current: "現在のサイズ {width}x{height}{cost}。"
       inpaint-standard: "通常サイズ {command}{cost}。"
-      inpaint-standard-same: "（通常サイズ{cost}）"
-      inpaint-standard-free: "、予想消費は 0 ポイント"
+      inpaint-standard-next: "通常サイズ {command}{cost}（次回の部分再描画で使用できます）。"
+      inpaint-cost-info: "、予想消費は {points} ポイント"
       inpaint-standard-overage: "、NAI5 無料枠不足のため予想消費は {points} ポイント"
       inpaint-reference-cost: "、精密参照には別途ポイントが必要です"
       custom-resolution-unsupported: カスタム画像サイズはサポートされていません。
@@ -106,7 +110,7 @@ commands:
       tier-active-unlimited: 現在Lv{0}会員です、無制限に利用できます。
       non-member-usage: 現在通常ユーザーです、1日あたり{0}回利用可能、本日{1}回使用済み、残り{2}回。
       cooldown: 描画クールダウン中です、{0}秒お待ちください。
-      inpaint-step1: 元の画像が暗くなりました。再描画したい領域に白く塗り、120秒以内に送り返してください。
+      inpaint-step1: "元の画像を暗くしました。再描画したい領域を白く塗り、120秒以内に画像を送り返してください。"
       inpaint-step2: 白く塗った領域がある画像を送信してください
       inpaint-timeout: タイムアウト、インペイントはキャンセルされました。
       inpaint-no-mask: 画像が検出されませんでした。

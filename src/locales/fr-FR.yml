@@ -75,9 +75,13 @@ commands:
       size-exceeded: "La taille {width}x{height} doit rester sous le seuil de {limit} pixels. Essayez -r {recommended}."
       side-exceeded: "La taille {width}x{height} dépasse la limite de {limit} pixels par côté. Essayez -r {recommended}."
       invalid-size-limits: "Les limites actuelles ne permettent pas une image de 64x64. Contactez votre administrateur."
+      inpaint-size-exceeded: "La taille {width}x{height} doit rester sous le seuil de {limit} pixels."
+      inpaint-side-exceeded: "La taille {width}x{height} dépasse la limite de {limit} pixels par côté."
+      inpaint-priority: "Haute résolution -r {width}x{height}{cost}."
+      inpaint-current: "Taille actuelle {width}x{height}{cost}."
       inpaint-standard: "Taille standard {command}{cost}."
-      inpaint-standard-same: " (taille standard{cost})"
-      inpaint-standard-free: ", coût estimé de 0 point"
+      inpaint-standard-next: "Taille standard {command}{cost} (pour la prochaine retouche)."
+      inpaint-cost-info: ", coût estimé de {points} points"
       inpaint-standard-overage: ", quota gratuit NAI5 insuffisant, coût estimé de {points} points"
       inpaint-reference-cost: ", références précises facturées en supplément"
       custom-resolution-unsupported: La taille d'image personnalisée n'est pas prise en charge.
@@ -107,7 +111,7 @@ commands:
       tier-active-unlimited: Vous êtes actuellement membre Lv{0} avec utilisation illimitée.
       non-member-usage: Vous êtes actuellement un utilisateur régulier, utilisation quotidienne {0} fois, utilisé {1} fois aujourd'hui, restant {2} fois.
       cooldown: Temps de recharge de dessin actif, veuillez attendre {0} secondes.
-      inpaint-step1: L'image originale a été assombrie. Veuillez peindre en blanc les zones que vous souhaitez repeindre, puis renvoyez-la dans les 120 secondes.
+      inpaint-step1: "L’image a été assombrie. Peignez en blanc les zones à retoucher et renvoyez l’image dans les 120 secondes."
       inpaint-step2: Veuillez envoyer l'image avec les zones peintes en blanc
       inpaint-timeout: Délai dépassé, l'inpainting a été annulé.
       inpaint-no-mask: Aucune image détectée, l'inpainting a été annulé.

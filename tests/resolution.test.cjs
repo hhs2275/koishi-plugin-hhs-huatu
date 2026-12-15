@@ -7,7 +7,7 @@ const { clampToNAILimit } = require('../src/utils.ts')
 const { registerNovelai } = require('../src/commands/novelai.ts')
 
 const { MembershipSystem } = require('../src/membershipSystem.ts')
-const { taskSizeError } = require('../src/interactions/inpaint.ts')
+const { taskSizeError, runInpaintInteraction } = require('../src/interactions/inpaint.ts')
 const messages = require('js-yaml').load(require('node:fs').readFileSync(require.resolve('../src/locales/zh-CN.yml'), 'utf8'))
 const locale = new App().i18n
 locale.define('zh-CN', messages)
@@ -81,8 +81,11 @@ test('nai5 -M 对齐继承的尺寸，推荐值可重新提交，手动超限在
     return cmd._actions[0](argv, ...argv.args)
   }
   const first = await run('nai5 -M sky')
-  assert.match(first, /1472x2304.*3145728.*-r 1344x2240/)
-  assert.match(first, /常规尺寸 -r 768x1280/)
+  assert.deepEqual(first.split('\n'), [
+    '当前尺寸 1472x2304，总像素数必须小于 3145728。',
+    '分辨率优先 -r 1344x2240。',
+    '常规尺寸 -r 768x1280。',
+  ])
   assert.doesNotMatch(first, /0 点/)
   const old = await run('nai5 -M -r 1408x2240 sky')
   assert.match(old, /常规尺寸 -r 768x1280/)
@@ -91,21 +94,54 @@ test('nai5 -M 对齐继承的尺寸，推荐值可重新提交，手动超限在
     assert.deepEqual(await run('nai5 -M ' + flag + '\nsky'), { width: +w, height: +h })
   }
   config.pointsEnabled = config.membershipEnabled = true
-  assert.match(await run('nai5 -M -r 1472x2304 sky'), /常规尺寸 -r 768x1280，预计 0 点/)
+  const priced = await run('nai5 -M -r 1472x2304 sky')
+  assert.deepEqual(priced.split('\n').slice(1), [
+    '分辨率优先 -r 1344x2240，预计 87 点。',
+    '常规尺寸 -r 768x1280，预计 0 点。',
+  ])
   assert.match(await run('nai5 -M sky -u blurry -r 1472x2304'), /常规尺寸 -r 768x1280，预计 0 点/)
   runtime.membershipSystem.getNai5DailyLimit = () => 0
   config.imageSteps = 36
   assert.match(await run('nai5 -M sky'), /-r 768x1280 -t 28，预计 0 点/)
   await run('nai5 -M -r 768x1280 -t 28 sky')
-  assert.match(previews.at(-1), /预计花费：0点数/)
+  assert.match(previews.at(-1), /当前尺寸 768x1280，预计 0 点。$/)
+  assert.doesNotMatch(previews.at(-1), /常规尺寸/)
   await run('nai5m -M -r 768x1280 -t 36 sky')
-  assert.match(previews.at(-1), /预计花费：0点数/)
+  assert.match(previews.at(-1), /当前尺寸 768x1280，预计 0 点。$/)
+  assert.doesNotMatch(previews.at(-1), /常规尺寸/)
   config.imageSteps = 28
   config.maxResolution = 1920
   const side = await run('nai5 -r 1344x2240 sky')
   assert.match(side, /不能超过 1920/)
   assert.doesNotMatch(side, /常规尺寸/)
-  assert.match(await run('nai5 -M sky'), /-r 1216x1920。\n常规尺寸 -r 768x1280，预计 0 点/)
+  assert.match(await run('nai5 -M sky'), /\n分辨率优先 -r 1216x1920，预计 [1-9]\d* 点。\n常规尺寸 -r 768x1280，预计 0 点/)
+})
+
+test('调暗图末尾显示常规方案，维持本次尺寸和计费参数，等待涂白图片', async () => {
+  const config = { ...defaults(), membershipEnabled: true, pointsEnabled: true }
+  const data = await sharp({ create: { width: 1280, height: 2048, channels: 3, background: 'blue' } }).png().toBuffer()
+  const runtime = {
+    config, membershipSystem: billing(config),
+    ctx: { logger: console, http: { file: async () => ({ data, mime: 'image/png' }) } },
+  }
+  const sent = []
+  const s = { ...session, send: async msg => sent.push(msg), prompt: async () => undefined }
+  const opts = { inpaint: true, model: 'nai-v4-5-full', _imageUrls: ['file:///source.png'] }
+  const result = await runInpaintInteraction(runtime, s, opts, 'sky')
+  assert.equal(result.error, text('commands.novelai.messages.inpaint-timeout'))
+  assert.equal(sent.length, 1)
+  assert.deepEqual(String(sent[0]).split('<img')[0].split('\n').slice(-2), [
+    '当前尺寸 1280x2048，预计 50 点。',
+    '常规尺寸 -r 768x1280，预计 0 点（下次重绘可用）。',
+  ])
+  const [img] = h.select([sent[0]], 'img')
+  const preview = await sharp(Buffer.from(img.attrs.src.split(',')[1], 'base64')).metadata()
+  assert.deepEqual([preview.width, preview.height], [1280, 2048])
+  assert.equal(opts.resolution, undefined)
+  assert.equal(opts.steps, undefined)
+
+  await runInpaintInteraction(runtime, s, { ...opts, resolution: parseResolution('832x1216'), steps: 36 }, 'sky')
+  assert.match(String(sent[1]), /当前尺寸 832x1216，预计 [1-9]\d* 点。\n常规尺寸 -r 832x1216 -t 28，预计 0 点/)
 })
 
 test('横图常规推荐也符合自定义像素限制且可直接复用', () => {
@@ -131,10 +167,14 @@ test('常规档包含 1024²，步数建议可复制，NAI5 超额或精准参�
   membershipSystem.getNai5OverageCount = (_, count) => Math.max(0, count - 1)
   assert.match(suggest({ batch: 2 }), /免费额度不足，预计 [1-9]\d* 点/)
   assert.match(suggest({}, 2), /免费额度不足，预计 [1-9]\d* 点/)
+  const repeat = taskSizeError(runtime, session, { inpaint: true }, { width: 1472, height: 2304 }, 2)
+  assert.match(repeat, /分辨率优先 -r 1344x2240，预计 174 点。/)
+  const refs = suggest({ preciseRef: true, model: 'nai-v4-5-full', _preciseRefImages: [{}, {}] })
+  assert.match(refs, /常规尺寸 -r 1024x1024，预计 10 点。/)
   config.maxResolution = 999
   const small = suggest({ steps: 32 })
   assert.equal(small.match(/-r /g).length, 1)
-  assert.match(small, /-r 960x960 -t 28（常规尺寸，预计 0 点）/)
+  assert.match(small, /\n常规尺寸 -r 960x960 -t 28，预计 0 点。$/)
   config.maxPixels = 4096
   assert.doesNotMatch(suggest(), /-r /)
 })

@@ -74,9 +74,13 @@ commands:
       size-exceeded: "Image size {width}x{height} must have fewer than {limit} pixels. Try -r {recommended}."
       side-exceeded: "Image size {width}x{height} exceeds the limit of {limit} pixels per side. Try -r {recommended}."
       invalid-size-limits: "The current limits cannot fit a 64x64 image. Contact the administrator."
+      inpaint-size-exceeded: "The {width}x{height} image must have fewer than {limit} pixels."
+      inpaint-side-exceeded: "The {width}x{height} image exceeds the limit of {limit} pixels per side."
+      inpaint-priority: "Higher resolution -r {width}x{height}{cost}."
+      inpaint-current: "Current size {width}x{height}{cost}."
       inpaint-standard: "Standard size {command}{cost}."
-      inpaint-standard-same: " (standard size{cost})"
-      inpaint-standard-free: ", estimated 0 points"
+      inpaint-standard-next: "Standard size {command}{cost} (for your next inpainting request)."
+      inpaint-cost-info: ", estimated {points} points"
       inpaint-standard-overage: ", insufficient free NAI5 quota, estimated {points} points"
       inpaint-reference-cost: ", precise references cost extra"
       custom-resolution-unsupported: Custom image size is not supported.
@@ -108,7 +112,7 @@ commands:
       tier-active-unlimited: You are currently a Lv{0} member with unlimited usage.
       non-member-usage: You are currently a regular user, daily usage {0} times, used {1} times today, remaining {2} times.
       cooldown: Drawing cooldown active, please wait {0} seconds.
-      inpaint-step1: The original image has been darkened. Please paint white on the areas you want to repaint, then send it back within 120 seconds.
+      inpaint-step1: "The image has been darkened. Paint the areas to redraw in white and send the image back within 120 seconds."
       inpaint-step2: Please send the image with white painted areas
       inpaint-timeout: Timeout, inpainting has been cancelled.
       inpaint-no-mask: No image detected, inpainting has been cancelled.

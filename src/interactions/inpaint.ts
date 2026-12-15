@@ -14,59 +14,68 @@ function inpaintSteps(runtime: Runtime, session: Session<'authority'>, options: 
 
 function inpaintCostInfo(
   runtime: Runtime, session: Session<'authority'>, options: any, size: Size,
-  steps: number, repeatCount = 1, standard = false,
+  steps: number, repeatCount: number,
 ) {
   const { config } = runtime
   if (!config.pointsEnabled || !config.membershipEnabled) return ''
-  // -P 在局部重绘之后收图，此时还不知道参考图数量。
-  const reference = options.preciseRef ? session.text('commands.novelai.messages.inpaint-reference-cost') : ''
-  if (reference && standard) return reference
+  // 首次重绘尚未收集参考图，重画时已有确切张数。
+  const refs = options._preciseRefImages?.length ?? 0
+  const reference = options.preciseRef && !refs ? session.text('commands.novelai.messages.inpaint-reference-cost') : ''
   const points = calculateTaskPointsCost(
-    runtime, session, { ...options, steps }, size.width, size.height, true, 0,
+    runtime, session, { ...options, steps }, size.width, size.height, true, refs,
     session.userId, options.model || config.model, getTaskDrawCount(options, repeatCount),
   ).total
-  if (!standard) {
-    if (reference && !points) return reference
-    return session.text('commands.novelai.messages.inpaint-cost-info', [points]) + reference
+  if (reference && !points) return reference
+  // 无参考图且满足常规档条件时，只有 NAI5 超额部分会扣点。
+  const overage = !refs && points > 0 && size.width * size.height <= STANDARD_MAX_PIXELS && steps <= STANDARD_MAX_STEPS
+  const key = overage ? 'inpaint-standard-overage' : 'inpaint-cost-info'
+  return session.text('commands.novelai.messages.' + key, { points }) + reference
+}
+
+// 超限时展示可重发的两档参数；已发调暗图时保留本次尺寸，末行仅提示下次可用的方案。
+function inpaintSizeLines(
+  runtime: Runtime, session: Session<'authority'>, options: any, source: Size,
+  recommended?: Size, repeatCount = 1,
+) {
+  const current = recommended ?? source
+  const steps = inpaintSteps(runtime, session, options)
+  const costFor = (size: Size, stepCount: number) => inpaintCostInfo(runtime, session, options, size, stepCount, repeatCount)
+  const lines: string[] = []
+  const large = current.width * current.height > STANDARD_MAX_PIXELS
+  if (!recommended || large) {
+    const key = recommended ? 'inpaint-priority' : 'inpaint-current'
+    lines.push(session.text('commands.novelai.messages.' + key, {
+      width: current.width, height: current.height, cost: costFor(current, steps),
+    }))
   }
-  // 常规尺寸与步数均在免费档内，无参考图时只有 NAI5 超额部分会扣点。
-  return session.text(points > 0
-    ? 'commands.novelai.messages.inpaint-standard-overage'
-    : 'commands.novelai.messages.inpaint-standard-free', { points })
+
+  if (!recommended && (!['token', 'login'].includes(runtime.config.type) || (!large && steps <= STANDARD_MAX_STEPS))) {
+    return lines[0]
+  }
+  let standard = current
+  if (large) {
+    // 用原图比例计算。常规档允许恰好 1024²，clampToNAILimit 使用严格小于。
+    const normal = clampToNAILimit(source.width, source.height, STANDARD_MAX_PIXELS + 1, session.resolve(runtime.config.maxResolution))
+    standard = { width: normal.recommendedWidth, height: normal.recommendedHeight }
+  }
+  const reducedSteps = steps > STANDARD_MAX_STEPS
+    ? Math.min(STANDARD_MAX_STEPS, session.resolve(runtime.config.maxSteps) || STANDARD_MAX_STEPS)
+    : undefined
+  const command = '-r ' + standard.width + 'x' + standard.height + (reducedSteps ? ' -t ' + reducedSteps : '')
+  const key = recommended ? 'inpaint-standard' : 'inpaint-standard-next'
+  lines.push(session.text('commands.novelai.messages.' + key, { command, cost: costFor(standard, reducedSteps ?? steps) }))
+  return lines.join('\n')
 }
 
 // 显式 -r、继承原图、重画共用同一条超限提示。只估算，不预占额度或扣点。
 export function taskSizeError(runtime: Runtime, session: Session<'authority'>, options: any, size: Size, repeatCount = 1) {
   const { config } = runtime
-  const error = resolutionError(session, config, size)
+  const inpaint = options.inpaint && ['token', 'login'].includes(config.type)
+  const error = resolutionError(session, config, size, inpaint)
   if (!error) return
-  if (!options.inpaint || !error.param?.recommended || !['token', 'login'].includes(config.type)) {
-    return session.text(error.path, error.param)
-  }
-
-  // 已经是常规尺寸时直接沿用。否则像素上限一定高于常规档，从原图比例重新计算。
-  const recommended = parseResolution(error.param.recommended)
-  const same = recommended.width * recommended.height <= STANDARD_MAX_PIXELS
-  let standard: Size = recommended
-  if (!same) {
-    // clampToNAILimit 用严格小于，常规档允许恰好 1024²。
-    const normal = clampToNAILimit(size.width, size.height, STANDARD_MAX_PIXELS + 1, session.resolve(config.maxResolution))
-    standard = { width: normal.recommendedWidth, height: normal.recommendedHeight }
-  }
-
-  const steps = inpaintSteps(runtime, session, options)
-  const reducedSteps = steps > STANDARD_MAX_STEPS
-    ? Math.min(STANDARD_MAX_STEPS, session.resolve(config.maxSteps) || STANDARD_MAX_STEPS)
-    : undefined
-  const stepOption = reducedSteps ? ' -t ' + reducedSteps : ''
-  const command = '-r ' + standard.width + 'x' + standard.height + stepOption
-  const cost = inpaintCostInfo(runtime, session, options, standard, reducedSteps ?? steps, repeatCount, true)
-  if (same) {
-    const label = session.text('commands.novelai.messages.inpaint-standard-same', { cost })
-    return session.text(error.path, { ...error.param, recommended: error.param.recommended + stepOption + label })
-  }
-  return session.text(error.path, error.param) + '\n'
-    + session.text('commands.novelai.messages.inpaint-standard', { command, cost })
+  const message = session.text(error.path, error.param)
+  if (!inpaint || !error.param?.recommended) return message
+  return message + '\n' + inpaintSizeLines(runtime, session, options, size, parseResolution(error.param.recommended), repeatCount)
 }
 
 /**
@@ -147,13 +156,13 @@ export async function runInpaintInteraction(
           const error = taskSizeError(runtime, session, options, size)
           if (error) return { input, error }
 
-          const costInfo = inpaintCostInfo(runtime, session, options, size, inpaintSteps(runtime, session, options))
+          const sizeLines = inpaintSizeLines(runtime, session, options, size)
 
           const darkenResult = await darkenImage(image, 0.5, alignedWidth, alignedHeight)
 
           // 5. 发送调暗后的图片给用户
           await session.send(h('', [
-            h.text(session.text('commands.novelai.messages.inpaint-step1', [alignedWidth, alignedHeight, costInfo])),
+            h.text(session.text('commands.novelai.messages.inpaint-step1') + '\n' + sizeLines),
             h.image(darkenResult.dataUrl)
           ]))
 

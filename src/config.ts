@@ -373,7 +373,7 @@ export function parseResolution(source: string): Size {
   return { width: closestMultiple(+cap[1]), height: closestMultiple(+cap[2]), custom: true }
 }
 
-export function resolutionError(session: Session<'authority'>, config: Config, { width, height }: Size) {
+export function resolutionError(session: Session<'authority'>, config: Config, { width, height }: Size, inpaint = false) {
   const maxResolution = session.resolve(config.maxResolution) || 0
   const maxPixels = ['login', 'token'].includes(config.type)
     ? session.resolve(config.maxPixels) ?? DEFAULT_MAX_PIXELS
@@ -385,7 +385,7 @@ export function resolutionError(session: Session<'authority'>, config: Config, {
   }
   const sideExceeded = maxResolution > 0 && Math.max(width, height) > maxResolution
   const key = sideExceeded ? 'side-exceeded' : 'size-exceeded'
-  return new SessionError('commands.novelai.messages.' + key, {
+  return new SessionError('commands.novelai.messages.' + (inpaint ? 'inpaint-' : '') + key, {
     width, height, limit: sideExceeded ? maxResolution : maxPixels,
     recommended: result.recommendedWidth + 'x' + result.recommendedHeight,
   })

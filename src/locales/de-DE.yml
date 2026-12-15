@@ -75,9 +75,13 @@ commands:
       size-exceeded: "Die Bildgröße {width}x{height} muss unter {limit} Pixeln bleiben. Versuche -r {recommended}."
       side-exceeded: "Die Bildgröße {width}x{height} überschreitet die Grenze von {limit} Pixeln pro Seite. Versuche -r {recommended}."
       invalid-size-limits: "Die aktuellen Grenzen lassen kein Bild mit 64x64 Pixeln zu. Bitte kontaktiere den Administrator."
+      inpaint-size-exceeded: "Die Bildgröße {width}x{height} muss unter {limit} Pixeln bleiben."
+      inpaint-side-exceeded: "Die Bildgröße {width}x{height} überschreitet die Grenze von {limit} Pixeln pro Seite."
+      inpaint-priority: "Hohe Auflösung -r {width}x{height}{cost}."
+      inpaint-current: "Aktuelle Größe {width}x{height}{cost}."
       inpaint-standard: "Standardgröße {command}{cost}."
-      inpaint-standard-same: " (Standardgröße{cost})"
-      inpaint-standard-free: ", voraussichtlich 0 Punkte"
+      inpaint-standard-next: "Standardgröße {command}{cost} (für die nächste Bearbeitung)."
+      inpaint-cost-info: ", voraussichtlich {points} Punkte"
       inpaint-standard-overage: ", NAI5-Freikontingent reicht nicht aus, voraussichtlich {points} Punkte"
       inpaint-reference-cost: ", präzise Referenzen kosten extra"
       custom-resolution-unsupported: Benutzerdefinierte Bildgröße wird nicht unterstützt.
@@ -107,7 +111,7 @@ commands:
       tier-active-unlimited: Sie sind derzeit Lv{0}-Mitglied mit unbegrenzter Nutzung.
       non-member-usage: Sie sind derzeit ein normaler Benutzer, täglich {0} Mal nutzbar, heute {1} Mal verwendet, verbleibend {2} Mal.
       cooldown: Abklingzeit aktiv, bitte warten Sie {0} Sekunden.
-      inpaint-step1: Das Originalbild wurde abgedunkelt. Bitte malen Sie weiße Bereiche auf die Stellen, die neu gezeichnet werden sollen, und senden Sie es innerhalb von 120 Sekunden zurück.
+      inpaint-step1: "Das Bild wurde abgedunkelt. Male die zu bearbeitenden Bereiche weiß und sende das Bild innerhalb von 120 Sekunden zurück."
       inpaint-step2: Bitte senden Sie das Bild mit den weiß markierten Bereichen
       inpaint-timeout: Timeout, Inpainting wurde abgebrochen.
       inpaint-no-mask: Kein Bild erkannt, Inpainting wurde abgebrochen.
