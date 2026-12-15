@@ -1,6 +1,7 @@
 // 重画命令与快捷中间件：基于上次任务参数重复生成
 import { Context, h } from 'koishi'
-import { Config, defaultResolution, modelMap, resolutionError } from '../config'
+import { Config, defaultResolution, modelMap } from '../config'
+import { taskSizeError } from '../interactions/inpaint'
 import { handleError, Runtime } from '../runtime'
 import { calculateTaskPointsCost, getTaskDrawCount } from '../services/points'
 import { usageError as v5ReferenceUsageError } from '../services/preciseReferenceV5'
@@ -93,10 +94,10 @@ export function registerRedraw(ctx: Context, config: Config, runtime: Runtime) {
 
         const lastOptions = lastTask.options || {}
         const size = lastOptions.resolution ?? defaultResolution(session, config)
-        const error = resolutionError(session, config, size)
+        const error = taskSizeError(runtime, session, lastOptions, size, repeatCount)
         if (error) {
           queueSystem.releaseRedrawLock()
-          return session.text(error.path, error.param)
+          return error
         }
 
         // ===== 重画点数预扣（按当前 nai5 日限逐张重算，不能复用上次免费单价） =====

@@ -1,5 +1,9 @@
 import { Session } from 'koishi'
-import { Runtime } from '../runtime'
+import type { Runtime } from '../runtime'
+
+// 常规档的两个边界均可取等号，供点数计算和局部重绘建议共用。
+export const STANDARD_MAX_PIXELS = 1024 * 1024
+export const STANDARD_MAX_STEPS = 28
 
 /**
  * 根据生成目标尺寸、步数、采样优化选项等计算本次任务的点数消耗。

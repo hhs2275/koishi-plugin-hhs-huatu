@@ -74,6 +74,11 @@ commands:
       size-exceeded: "現在のサイズは {width}x{height} です。総画素数は {limit} 未満にしてください。推奨サイズは -r {recommended} です。"
       side-exceeded: "現在のサイズは {width}x{height} です。幅と高さはそれぞれ {limit} ピクセル以下にしてください。推奨サイズは -r {recommended} です。"
       invalid-size-limits: "現在の制限では 64x64 の画像も生成できません。管理者に連絡してください。"
+      inpaint-standard: "通常サイズ {command}{cost}。"
+      inpaint-standard-same: "（通常サイズ{cost}）"
+      inpaint-standard-free: "、予想消費は 0 ポイント"
+      inpaint-standard-overage: "、NAI5 無料枠不足のため予想消費は {points} ポイント"
+      inpaint-reference-cost: "、精密参照には別途ポイントが必要です"
       custom-resolution-unsupported: カスタム画像サイズはサポートされていません。
       file-too-large: ファイルが大きすぎます。
       unsupported-file-type: サポートされていないファイル形式

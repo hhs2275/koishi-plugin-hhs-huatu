@@ -4,6 +4,7 @@ import { UserData, MembershipCard, TierBenefit, HhsHuatuUser } from './types'
 import { resolve } from 'path'
 import { readFile } from 'fs/promises'
 import { isNovelAIV5Model, isNovelAIV5MediumModel } from './services/opusQuota'
+import { STANDARD_MAX_PIXELS, STANDARD_MAX_STEPS } from './services/points'
 
 /** 会员等级上下限 */
 export const MIN_TIER = 1
@@ -630,8 +631,8 @@ export class MembershipSystem {
 
     // 官网 Opus 免费档只看分辨率和步数；精准参考是额外附加费，不取消免费
     const opusFree = !chargeOpusFreeRange
-      && pixels <= 1048576
-      && steps <= 28
+      && pixels <= STANDARD_MAX_PIXELS
+      && steps <= STANDARD_MAX_STEPS
     const extraRefCost = preciseRefCount * 5
     if (opusFree) return extraRefCost
 

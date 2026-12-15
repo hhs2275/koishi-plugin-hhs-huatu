@@ -2,9 +2,72 @@
 import { h, Session } from 'koishi'
 import { Runtime } from '../runtime'
 import { ImageData } from '../types'
-import { resolutionError } from '../config'
-import { alignTo64, darkenImage, download, extractImages, extractMaskWithAntiArtifact, NetworkError } from '../utils'
-import { calculateTaskPointsCost, getTaskDrawCount } from '../services/points'
+import { parseResolution, resolutionError } from '../config'
+import { alignTo64, clampToNAILimit, darkenImage, download, extractImages, extractMaskWithAntiArtifact, NetworkError, Size } from '../utils'
+import { calculateTaskPointsCost, getTaskDrawCount, STANDARD_MAX_PIXELS, STANDARD_MAX_STEPS } from '../services/points'
+
+function inpaintSteps(runtime: Runtime, session: Session<'authority'>, options: any) {
+  const { config, membershipSystem } = runtime
+  return membershipSystem.isNai5MediumModel(options.model || config.model)
+    ? 14 : options.steps ?? session.resolve(config.imageSteps)
+}
+
+function inpaintCostInfo(
+  runtime: Runtime, session: Session<'authority'>, options: any, size: Size,
+  steps: number, repeatCount = 1, standard = false,
+) {
+  const { config } = runtime
+  if (!config.pointsEnabled || !config.membershipEnabled) return ''
+  // -P 在局部重绘之后收图，此时还不知道参考图数量。
+  const reference = options.preciseRef ? session.text('commands.novelai.messages.inpaint-reference-cost') : ''
+  if (reference && standard) return reference
+  const points = calculateTaskPointsCost(
+    runtime, session, { ...options, steps }, size.width, size.height, true, 0,
+    session.userId, options.model || config.model, getTaskDrawCount(options, repeatCount),
+  ).total
+  if (!standard) {
+    if (reference && !points) return reference
+    return session.text('commands.novelai.messages.inpaint-cost-info', [points]) + reference
+  }
+  // 常规尺寸与步数均在免费档内，无参考图时只有 NAI5 超额部分会扣点。
+  return session.text(points > 0
+    ? 'commands.novelai.messages.inpaint-standard-overage'
+    : 'commands.novelai.messages.inpaint-standard-free', { points })
+}
+
+// 显式 -r、继承原图、重画共用同一条超限提示。只估算，不预占额度或扣点。
+export function taskSizeError(runtime: Runtime, session: Session<'authority'>, options: any, size: Size, repeatCount = 1) {
+  const { config } = runtime
+  const error = resolutionError(session, config, size)
+  if (!error) return
+  if (!options.inpaint || !error.param?.recommended || !['token', 'login'].includes(config.type)) {
+    return session.text(error.path, error.param)
+  }
+
+  // 已经是常规尺寸时直接沿用。否则像素上限一定高于常规档，从原图比例重新计算。
+  const recommended = parseResolution(error.param.recommended)
+  const same = recommended.width * recommended.height <= STANDARD_MAX_PIXELS
+  let standard: Size = recommended
+  if (!same) {
+    // clampToNAILimit 用严格小于，常规档允许恰好 1024²。
+    const normal = clampToNAILimit(size.width, size.height, STANDARD_MAX_PIXELS + 1, session.resolve(config.maxResolution))
+    standard = { width: normal.recommendedWidth, height: normal.recommendedHeight }
+  }
+
+  const steps = inpaintSteps(runtime, session, options)
+  const reducedSteps = steps > STANDARD_MAX_STEPS
+    ? Math.min(STANDARD_MAX_STEPS, session.resolve(config.maxSteps) || STANDARD_MAX_STEPS)
+    : undefined
+  const stepOption = reducedSteps ? ' -t ' + reducedSteps : ''
+  const command = '-r ' + standard.width + 'x' + standard.height + stepOption
+  const cost = inpaintCostInfo(runtime, session, options, standard, reducedSteps ?? steps, repeatCount, true)
+  if (same) {
+    const label = session.text('commands.novelai.messages.inpaint-standard-same', { cost })
+    return session.text(error.path, { ...error.param, recommended: error.param.recommended + stepOption + label })
+  }
+  return session.text(error.path, error.param) + '\n'
+    + session.text('commands.novelai.messages.inpaint-standard', { command, cost })
+}
 
 /**
  * 等待用户发送一张图片，返回图片 URL。
@@ -81,18 +144,10 @@ export async function runInpaintInteraction(
           const size = { width: alignedWidth, height: alignedHeight }
 
           // 4. 检查尺寸并预估点数
-          const error = resolutionError(session, config, size)
-          if (error) return { input, error: session.text(error.path, error.param) }
+          const error = taskSizeError(runtime, session, options, size)
+          if (error) return { input, error }
 
-          let costInfo = ''
-          if (config.pointsEnabled) {
-            const drawCount = getTaskDrawCount(options)
-            const pointsCost = calculateTaskPointsCost(
-              runtime, session, options, alignedWidth, alignedHeight, true, 0,
-              session.userId, options.model || config.model, drawCount,
-            ).total
-            costInfo = session.text('commands.novelai.messages.inpaint-cost-info', [pointsCost])
-          }
+          const costInfo = inpaintCostInfo(runtime, session, options, size, inpaintSteps(runtime, session, options))
 
           const darkenResult = await darkenImage(image, 0.5, alignedWidth, alignedHeight)
 

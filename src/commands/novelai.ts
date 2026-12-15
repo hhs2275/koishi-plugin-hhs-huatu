@@ -5,7 +5,7 @@ import * as v5Reference from '../services/preciseReferenceV5'
 import { ImageData, StableDiffusionWebUI } from '../types'
 import { download, extractImages, forceDataPrefix, NetworkError } from '../utils'
 import { Runtime } from '../runtime'
-import { runInpaintInteraction } from '../interactions/inpaint'
+import { runInpaintInteraction, taskSizeError } from '../interactions/inpaint'
 import { runPreciseRefInteraction } from '../interactions/preciseRef'
 import { calculateTaskPointsCost, getTaskDrawCount } from '../services/points'
 function extractOptionsFromUndesired(undesired: string): { cleanedUndesired: string; extractedOptions: any } {
@@ -73,7 +73,7 @@ function extractOptionsFromUndesired(undesired: string): { cleanedUndesired: str
 
 
 export function registerNovelai(ctx: Context, config: Config, runtime: Runtime) {
-  const { membershipSystem, queueSystem, useFilter, useBackend, thirdParty, noImage, some, step, resolution } = runtime
+  const { membershipSystem, queueSystem, useFilter, useBackend, thirdParty, noImage, some, step } = runtime
   const recentCommandMessages = new Map<string, number>()
   const commandDedupWindow = 30_000
 
@@ -178,7 +178,7 @@ export function registerNovelai(ctx: Context, config: Config, runtime: Runtime) 
 
         // 将提取的选项合并到 options 中
         if (extractedOptions.resolution !== undefined) {
-          extractedOptions.resolution = resolution(extractedOptions.resolution, session)
+          extractedOptions.resolution = parseResolution(extractedOptions.resolution)
         }
         Object.assign(options, extractedOptions)
 
@@ -228,8 +228,8 @@ export function registerNovelai(ctx: Context, config: Config, runtime: Runtime) 
       // 未指定 -r 的局部重绘要等读取原图后再检查。
       if (!options.inpaint) options.resolution ??= defaultResolution(session, config)
       if (options.resolution) {
-        const error = resolutionError(session, config, options.resolution)
-        if (error) return session.text(error.path, error.param)
+        const error = taskSizeError(runtime, session, options, options.resolution)
+        if (error) return error
       }
       const inpaintResult = await runInpaintInteraction(runtime, session, options, input)
       if (inpaintResult.error) return inpaintResult.error

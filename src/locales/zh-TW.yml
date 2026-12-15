@@ -73,6 +73,11 @@ commands:
       size-exceeded: "目前尺寸 {width}x{height}，總像素數必須小於 {limit}。建議使用 -r {recommended}。"
       side-exceeded: "目前尺寸 {width}x{height}，寬和高均不能超過 {limit} 像素。建議使用 -r {recommended}。"
       invalid-size-limits: "目前尺寸限制無法容納 64x64 的圖片，請聯絡管理員調整限制。"
+      inpaint-standard: "一般尺寸 {command}{cost}。"
+      inpaint-standard-same: "（一般尺寸{cost}）"
+      inpaint-standard-free: "，預計 0 點"
+      inpaint-standard-overage: "，NAI5 免費額度不足，預計 {points} 點"
+      inpaint-reference-cost: "，精準參考另計點數"
       custom-resolution-unsupported: 不支援自訂圖像尺寸。
       file-too-large: 檔案體積過大。
       unsupported-file-type: 不支援的檔案格式

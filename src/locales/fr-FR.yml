@@ -75,6 +75,11 @@ commands:
       size-exceeded: "La taille {width}x{height} doit rester sous le seuil de {limit} pixels. Essayez -r {recommended}."
       side-exceeded: "La taille {width}x{height} dépasse la limite de {limit} pixels par côté. Essayez -r {recommended}."
       invalid-size-limits: "Les limites actuelles ne permettent pas une image de 64x64. Contactez votre administrateur."
+      inpaint-standard: "Taille standard {command}{cost}."
+      inpaint-standard-same: " (taille standard{cost})"
+      inpaint-standard-free: ", coût estimé de 0 point"
+      inpaint-standard-overage: ", quota gratuit NAI5 insuffisant, coût estimé de {points} points"
+      inpaint-reference-cost: ", références précises facturées en supplément"
       custom-resolution-unsupported: La taille d'image personnalisée n'est pas prise en charge.
       file-too-large: Fichier trop volumineux.
       unsupported-file-type: Format de fichier non pris en charge

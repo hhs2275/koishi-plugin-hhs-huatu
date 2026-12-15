@@ -6,9 +6,21 @@ const { Config, resolution, resolutionError, parseResolution } = require('../src
 const { clampToNAILimit } = require('../src/utils.ts')
 const { registerNovelai } = require('../src/commands/novelai.ts')
 
+const { MembershipSystem } = require('../src/membershipSystem.ts')
+const { taskSizeError } = require('../src/interactions/inpaint.ts')
+const messages = require('js-yaml').load(require('node:fs').readFileSync(require.resolve('../src/locales/zh-CN.yml'), 'utf8'))
+const locale = new App().i18n
+locale.define('zh-CN', messages)
+const text = (key, params) => locale.text(['zh-CN'], [key], params)
+
+function billing(config) {
+  return Object.assign(Object.create(MembershipSystem.prototype), { config,
+    getNai5OverageCount: () => 0, canUseDrawing: () => true, canUseNai5: () => true })
+}
+
 const defaults = () => Config({ type: 'token', token: 'test', model: 'nai-v5-full',
   membershipEnabled: false, pointsEnabled: false, showQueueInfo: false })
-const session = { resolve: value => typeof value === 'function' ? value(session) : value }
+const session = { text, resolve: value => typeof value === 'function' ? value(session) : value }
 
 test('默认取消单边上限，像素上限严格小于 3145728，格式错误与超限分开处理', () => {
   const config = defaults()
@@ -49,7 +61,9 @@ test('nai5 -M 对齐继承的尺寸，推荐值可重新提交，手动超限在
   const app = new App()
   const data = await sharp({ create: { width: 1450, height: 2300, channels: 3, background: 'blue' } }).png().toBuffer()
   let downloads = 0
+  const previews = []
   const runtime = {
+    membershipSystem: billing(config),
     ctx: { logger: console, http: { file: async () => { downloads++; return { data, mime: 'image/png' } } } },
     config, useBackend: () => () => true, useFilter: () => () => true, some: () => () => false,
     thirdParty: () => false, step: Number, resolution: (source, s) => resolution(source, s, config),
@@ -58,24 +72,69 @@ test('nai5 -M 对齐继承的尺寸，推荐值可重新提交，手动超限在
   }
   app.plugin(ctx => registerNovelai(ctx, config, runtime))
   const elements = [h.image('file:///test.png')]
-  const run = async text => {
-    const argv = Argv.parse(text)
+  const run = async command => {
+    const argv = Argv.parse(command)
     argv.session = { ...session, elements, isDirect: true, stripped: { prefix: '', appel: false },
-      text: (key, params) => ({ key, params }), send: async () => [], prompt: async fn => fn({ elements }) }
+      send: async msg => previews.push(String(msg).split('<img')[0]), prompt: async fn => fn({ elements }) }
     const cmd = app.$commander.resolveCommand(argv)
     assert.ok(!argv.error)
     return cmd._actions[0](argv, ...argv.args)
   }
   const first = await run('nai5 -M sky')
-  assert.equal(first.key, 'commands.novelai.messages.size-exceeded')
-  assert.deepEqual(first.params, { width: 1472, height: 2304, limit: 3145728, recommended: '1344x2240' })
+  assert.match(first, /1472x2304.*3145728.*-r 1344x2240/)
+  assert.match(first, /常规尺寸 -r 768x1280/)
+  assert.doesNotMatch(first, /0 点/)
   const old = await run('nai5 -M -r 1408x2240 sky')
-  assert.equal(old.params.recommended, first.params.recommended)
+  assert.match(old, /常规尺寸 -r 768x1280/)
   assert.equal(downloads, 1)
-  assert.deepEqual(await run('nai5 -M -r ' + first.params.recommended + '\nsky'), { width: 1344, height: 2240 })
+  for (const [, flag, w, h] of first.matchAll(/(-r (\d+)x(\d+))/g)) {
+    assert.deepEqual(await run('nai5 -M ' + flag + '\nsky'), { width: +w, height: +h })
+  }
+  config.pointsEnabled = config.membershipEnabled = true
+  assert.match(await run('nai5 -M -r 1472x2304 sky'), /常规尺寸 -r 768x1280，预计 0 点/)
+  assert.match(await run('nai5 -M sky -u blurry -r 1472x2304'), /常规尺寸 -r 768x1280，预计 0 点/)
+  runtime.membershipSystem.getNai5DailyLimit = () => 0
+  config.imageSteps = 36
+  assert.match(await run('nai5 -M sky'), /-r 768x1280 -t 28，预计 0 点/)
+  await run('nai5 -M -r 768x1280 -t 28 sky')
+  assert.match(previews.at(-1), /预计花费：0点数/)
+  await run('nai5m -M -r 768x1280 -t 36 sky')
+  assert.match(previews.at(-1), /预计花费：0点数/)
+  config.imageSteps = 28
   config.maxResolution = 1920
   const side = await run('nai5 -r 1344x2240 sky')
-  assert.equal(side.key, 'commands.novelai.messages.side-exceeded')
-  assert.equal(side.params.limit, 1920)
-  assert.equal((await run('nai5 -M sky')).params.recommended, '1216x1920')
+  assert.match(side, /不能超过 1920/)
+  assert.doesNotMatch(side, /常规尺寸/)
+  assert.match(await run('nai5 -M sky'), /-r 1216x1920。\n常规尺寸 -r 768x1280，预计 0 点/)
+})
+
+test('横图常规推荐也符合自定义像素限制且可直接复用', () => {
+  const config = { ...defaults(), maxPixels: 2000000 }
+  const runtime = { config, membershipSystem: billing(config) }
+  const result = taskSizeError(runtime, session, { inpaint: true }, { width: 2304, height: 1472 })
+  const sizes = [...result.matchAll(/-r (\d+x\d+)/g)].map(m => resolution(m[1], session, config))
+  assert.equal(sizes.length, 2)
+  assert.ok(sizes[0].width * sizes[0].height > 1048576)
+  assert.deepEqual(sizes[1], { width: 1280, height: 768, custom: true })
+})
+
+test('常规档包含 1024²，步数建议可复制，NAI5 超额或精准参考不承诺 0 点', () => {
+  const config = { ...defaults(), membershipEnabled: true, pointsEnabled: true }
+  const membershipSystem = billing(config)
+  const runtime = { config, membershipSystem }
+  const size = { width: 2048, height: 2048 }
+  const suggest = (opts = {}, count = 1) => taskSizeError(runtime, session, { inpaint: true, ...opts }, size, count)
+  assert.match(suggest(), /常规尺寸 -r 1024x1024，预计 0 点/)
+  assert.match(suggest({ steps: 36 }), /-r 1024x1024 -t 28，预计 0 点/)
+  assert.doesNotMatch(suggest({ steps: 36, model: 'nai-v5-full-medium' }), /-t /)
+  assert.match(suggest({ preciseRef: true, model: 'nai-v4-5-full' }), /精准参考另计点数/)
+  membershipSystem.getNai5OverageCount = (_, count) => Math.max(0, count - 1)
+  assert.match(suggest({ batch: 2 }), /免费额度不足，预计 [1-9]\d* 点/)
+  assert.match(suggest({}, 2), /免费额度不足，预计 [1-9]\d* 点/)
+  config.maxResolution = 999
+  const small = suggest({ steps: 32 })
+  assert.equal(small.match(/-r /g).length, 1)
+  assert.match(small, /-r 960x960 -t 28（常规尺寸，预计 0 点）/)
+  config.maxPixels = 4096
+  assert.doesNotMatch(suggest(), /-r /)
 })

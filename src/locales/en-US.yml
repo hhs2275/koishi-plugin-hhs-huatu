@@ -74,6 +74,11 @@ commands:
       size-exceeded: "Image size {width}x{height} must have fewer than {limit} pixels. Try -r {recommended}."
       side-exceeded: "Image size {width}x{height} exceeds the limit of {limit} pixels per side. Try -r {recommended}."
       invalid-size-limits: "The current limits cannot fit a 64x64 image. Contact the administrator."
+      inpaint-standard: "Standard size {command}{cost}."
+      inpaint-standard-same: " (standard size{cost})"
+      inpaint-standard-free: ", estimated 0 points"
+      inpaint-standard-overage: ", insufficient free NAI5 quota, estimated {points} points"
+      inpaint-reference-cost: ", precise references cost extra"
       custom-resolution-unsupported: Custom image size is not supported.
       file-too-large: File too large.
       unsupported-file-type: Unsupported file format
