@@ -4,7 +4,7 @@ import { UserData, MembershipCard, TierBenefit, HhsHuatuUser } from './types'
 import { resolve } from 'path'
 import { readFile } from 'fs/promises'
 import { isNovelAIV5Model, isNovelAIV5MediumModel } from './services/opusQuota'
-import { STANDARD_MAX_PIXELS, STANDARD_MAX_STEPS } from './services/points'
+import { generationCost, inStandardRange } from './services/points'
 
 /** 会员等级上下限 */
 export const MIN_TIER = 1
@@ -594,10 +594,10 @@ export class MembershipSystem {
 
   /**
    * 按 NovelAI 官网前端公式计算 Anlas。
-   * 来源：novelai.net/_next/static/chunks/1052-*.js
+   * 来源：官网 09caa75 模块 391940，计价公式集中在 generationCost。
    * SDXL / V4 / V4.5 / V5：
    *   M = ceil(2.951823174884865e-6 * pixels + 5.753298233447344e-7 * pixels * steps)
-   *   M *= sm_dyn ? 1.4 : smea ? 1.2 : 1
+   *   Medium 以 23 步未取整值除以 1.75。图生图不加 SMEA/DYN。
    *   V5 再乘 1.5
    *   cost = max(ceil(M * strength), 2)
    * Opus 免费：像素 ≤ 1048576、步数 ≤ 28 时基础生图为 0。
@@ -630,27 +630,12 @@ export class MembershipSystem {
     if (pixels < 65536) pixels = 65536
 
     // 官网 Opus 免费档只看分辨率和步数；精准参考是额外附加费，不取消免费
-    const opusFree = !chargeOpusFreeRange
-      && pixels <= STANDARD_MAX_PIXELS
-      && steps <= STANDARD_MAX_STEPS
+    const medium = this.isNai5MediumModel(model)
+    const opusFree = !chargeOpusFreeRange && inStandardRange(pixels, medium ? 14 : steps)
     const extraRefCost = preciseRefCount * 5
     if (opusFree) return extraRefCost
-
-    let L = Math.ceil(2.951823174884865e-6 * pixels + 5.753298233447344e-7 * pixels * steps)
-
-    // SMEA/DYN 加成写在 ceil 之外，与官网一致
-    if (smeaDyn) L *= 1.4
-    else if (smea) L *= 1.2
-
-    if (this.isNai5Model(model)) L *= 1.5
-
-    const resolvedStrength = isImg2Img ? strength : 1
-    L = Math.max(Math.ceil(L * resolvedStrength), 2)
-
-    // 精准参考额外消耗：每张参考图 +5，不取消 Opus 免费档
-    L += extraRefCost
-
-    return L
+    return generationCost(pixels, steps, this.isNai5Model(model), medium,
+      isImg2Img ? strength : 1, !isImg2Img && smea, !isImg2Img && smeaDyn) + extraRefCost
   }
 
   /**

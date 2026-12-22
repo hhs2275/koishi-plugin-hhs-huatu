@@ -182,7 +182,7 @@ export class QueueSystem {
    * "同一个 token 有没有同时跑过两个任务"，不用再靠推断。
    */
   private logSlot(action: '派发' | '释放', tokenIndex: number, extra: {
-    custom?: boolean
+    custom?: 'director' | 'upscale'
     userId?: string
     redraw?: boolean
     queueLen?: number
@@ -193,7 +193,7 @@ export class QueueSystem {
     const parts = [
       `[槽位] ${action} token[${tokenIndex}]`,
       `在跑=${this.processingTasks}/${this.maxConcurrentTasks}`,
-      extra.custom ? '类型=director' : `类型=${extra.redraw ? '重画' : '生图'}`,
+      `类型=${extra.custom ?? (extra.redraw ? '重画' : '生图')}`,
     ]
     if (extra.userId) parts.push(`user=${extra.userId}`)
     if (typeof extra.queueLen === 'number') parts.push(`队列等待=${extra.queueLen}`)
@@ -212,14 +212,14 @@ export class QueueSystem {
    * session.runtime._forcedTokenIndex —— login() 在拿不到强制索引时会静默退化成
    * token[0]，与正在该 token 上跑的生成撞车（同一 token 并发 → 429）。
    */
-  async acquireCustomSlot(timeoutMs = 60000): Promise<number | null> {
+  async acquireCustomSlot(timeoutMs = 60000, custom: 'director' | 'upscale' = 'director'): Promise<number | null> {
     const deadline = Date.now() + timeoutMs
     while (true) {
       if (this.processingTasks < this.maxConcurrentTasks) {
         const index = this.acquireTokenIndex()
         if (index != null) {
           this.processingTasks++
-          this.logSlot('派发', index, { custom: true })
+          this.logSlot('派发', index, { custom })
           return index
         }
       }
@@ -229,11 +229,11 @@ export class QueueSystem {
   }
 
   /** 归还 acquireCustomSlot 申请的槽位（务必放在 finally 里）。 */
-  releaseCustomSlot(index: number | null, elapsedMs?: number, result?: string): void {
+  releaseCustomSlot(index: number | null, elapsedMs?: number, result?: string, custom: 'director' | 'upscale' = 'director'): void {
     if (typeof index !== 'number') return
     this.releaseTokenIndex(index)
     this.processingTasks--
-    this.logSlot('释放', index, { custom: true, elapsedMs, result })
+    this.logSlot('释放', index, { custom, elapsedMs, result })
     this.processQueue()
   }
 
@@ -383,10 +383,8 @@ export class QueueSystem {
     if (optionsToSave._charRefBase64) delete optionsToSave._charRefBase64
     // 清理旧的扣费记录，重画时按当前状态重新计算。
     if (optionsToSave._deductedPoints) delete optionsToSave._deductedPoints
-    if (isV5Reference) {
-      delete optionsToSave._reservedNai5
-      delete optionsToSave._nai5FreeCount
-    }
+    delete optionsToSave._reservedNai5
+    delete optionsToSave._nai5FreeCount
 
     // 3. 保存瘦身后的数据到内存
     this.userLastTask[userId] = { session, options: optionsToSave, input, pointsCost: pointsCost || 0 }

@@ -5,6 +5,21 @@ import type { Runtime } from '../runtime'
 export const STANDARD_MAX_PIXELS = 1024 * 1024
 export const STANDARD_MAX_STEPS = 28
 
+export function inStandardRange(pixels: number, steps: number) {
+  return pixels <= STANDARD_MAX_PIXELS && steps <= STANDARD_MAX_STEPS
+}
+
+// 官网构建 09caa75 的计价模块 391940。Medium 的 14 步是请求参数，
+// 计价使用 23 步的未取整值除以 1.75，最后才按强度向上取整。
+export function generationCost(pixels: number, steps: number, v5: boolean, medium: boolean, strength = 1, smea = false, dyn = false) {
+  const base = (n: number) => 2.951823174884865e-6 * pixels + 5.753298233447344e-7 * pixels * n
+  let cost = medium ? base(23) / 1.75 : Math.ceil(base(steps))
+  if (dyn) cost *= 1.4
+  else if (smea) cost *= 1.2
+  if (v5) cost *= 1.5
+  return Math.max(Math.ceil(cost * strength), 2)
+}
+
 /**
  * 根据生成目标尺寸、步数、采样优化选项等计算本次任务的点数消耗。
  * 与调用方原有的启用开关（pointsEnabled / membershipEnabled）无关，
@@ -84,16 +99,18 @@ export function calculateTaskPointsCost(
   userId?: string,
   model?: string,
   drawCount: number = 1,
-): { total: number; perImage: number[] } {
+): { total: number; perImage: number[]; freeCount: number; overageCount: number } {
   const uid = userId || session.userId
   const resolvedModel = model ?? options.model
   const count = Math.max(1, drawCount)
   const unitFree = getUnitPointsCost(runtime, session, options, width, height, isImg2Img, preciseRefCount, false, resolvedModel)
   const perImage: number[] = []
 
-  if (!runtime.membershipSystem.isNai5Model(resolvedModel)) {
-    for (let i = 0; i < count; i++) perImage.push(unitFree)
-    return { total: unitFree * count, perImage }
+  // 常规档的 V5 基础生成才使用本地 V5 额度。参考图附加费单独计算。
+  const steps = runtime.membershipSystem.isNai5MediumModel(resolvedModel)
+    ? 14 : options.steps ?? session.resolve(isImg2Img ? runtime.config.imageSteps : runtime.config.textSteps) ?? 23
+  if (!runtime.membershipSystem.isNai5Model(resolvedModel) || !inStandardRange(width * height, steps)) {
+    return { total: unitFree * count, perImage: Array(count).fill(unitFree), freeCount: 0, overageCount: 0 }
   }
 
   const overageCount = runtime.membershipSystem.getNai5OverageCount(uid, count, resolvedModel)
@@ -107,7 +124,7 @@ export function calculateTaskPointsCost(
 
   return {
     total: unitFree * freeCount + unitOverage * overageCount,
-    perImage,
+    perImage, freeCount, overageCount,
   }
 }
 

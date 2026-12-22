@@ -171,6 +171,9 @@ export const latentUpscalers = [
 
 export interface Options {
   enhance: boolean
+  magnitude?: string
+  enhanceScale?: string
+  estimate?: boolean
   model: string
   resolution: Size
   sampler: string
@@ -217,7 +220,9 @@ interface FeatureConfig {
   upscale?: Computed<boolean>
 }
 
-const naiFeatures = Schema.object({})
+const naiFeatures = Schema.object({
+  upscale: Schema.computed(Schema.boolean(), options).default(true).description('启用独立超分。宽高各放大 2 倍，每张预计消耗 1～4 Anlas。'),
+})
 
 const sdFeatures = Schema.object({
   upscale: Schema.computed(Schema.boolean(), options).default(true).description('是否启用图片放大。'),
@@ -243,6 +248,7 @@ interface ParamConfig {
   scale?: Computed<number>
   textSteps?: Computed<number>
   imageSteps?: Computed<number>
+  enhanceSteps?: Computed<number>
   maxSteps?: Computed<number>
   strength?: Computed<number>
   noise?: Computed<number>
@@ -591,6 +597,7 @@ export const Config = Schema.intersect([
     rescale: Schema.computed(Schema.number(), options).min(0).max(1).description('输入服从度调整规模。').default(0),
     textSteps: Schema.computed(Schema.natural(), options).description('文本生图时默认的迭代步数。').default(23),
     imageSteps: Schema.computed(Schema.natural(), options).description('以图生图时默认的迭代步数。').default(28),
+    enhanceSteps: Schema.computed(Schema.natural(), options).min(1).max(50).description('图片增强默认步数，NAI5 Medium 固定为 14 步。').default(23),
     maxSteps: Schema.computed(Schema.natural(), options).description('允许的最大迭代步数。').default(64),
     strength: Schema.computed(Schema.number(), options).min(0).max(1).description('默认的重绘强度。').default(0.7),
     noise: Schema.computed(Schema.number(), options).min(0).max(1).description('默认的重绘添加噪声强度。').default(0.2),
@@ -784,7 +791,8 @@ function cleanUndesiredParameter(undesired: string): string {
 }
 
 export function parseInput(session: Session, input: string, config: Config, override: boolean, undesired?: string): string[] {
-  if (!input) {
+  // 仅附底图和 -u 时，仍需合并用户的反向提示词。
+  if (!input && !undesired) {
     return [
       null,
       [session.resolve(config.basePrompt), session.resolve(config.defaultPrompt)].join(','),

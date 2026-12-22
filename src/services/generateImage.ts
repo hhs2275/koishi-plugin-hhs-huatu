@@ -1,14 +1,16 @@
 // 图像生成核心流程：构建请求、调用后端 API、审核与发送结果
 import { Dict, h, omit, Quester, Session, SessionError, trimSlash } from 'koishi'
-import { modelMap, orientMap, parseInput, sampler } from '../config'
+import { defaultResolution, modelMap, parseInput, resolutionError, sampler } from '../config'
 import { ImageData, NovelAI, StableDiffusionWebUI } from '../types'
 import { download, extractImages, getImageSize, forceDataPrefix, NetworkError, project, convertPosition, modelSupportsCharacters, parseCharacters, darkenImage, extractMaskWithAntiArtifact, modelSupportsCharacterReference, processCharacterReferenceImage, getVarietyPlusBase, computeVarietyPlusSigma } from '../utils'
 import * as v5Reference from './preciseReferenceV5'
 import AdmZip from 'adm-zip'
 import { resolve } from 'path'
 import { readFile } from 'fs/promises'
-import { auditImage, AuditResult } from '../imageAudit'
+import { reviewResult, scheduleRecall } from './imageResult'
 import { handleError, Runtime } from '../runtime'
+import { inStandardRange } from './points'
+import { enhancePrompt, prepareImage } from './enhance'
 import { fetchSubscription, isNovelAIV5Model, isOpusQuotaExhausted } from './opusQuota'
 
 export async function generateImage(runtime: Runtime, session: Session<'authority'>, options: any, input: string) {
@@ -130,28 +132,38 @@ async function generateImageInner(runtime: Runtime, session: Session<'authority'
       if (runtime.config.debugLog) runtime.ctx.logger.info('session不包含runtime对象，将使用ctx默认runtime')
     }
 
+    // 入队后、生成前的失败要退回预扣点数；预占额度由外层 finally 释放。
+    const taskOptions = options
+    const rejectBeforeGeneration = async (key: string | string[], params?: object) => {
+      if (taskOptions._deductedPoints > 0 && runtime.config.pointsEnabled) {
+        await runtime.membershipSystem.refundPoints(session.userId, taskOptions._deductedPoints)
+        taskOptions._deductedPoints = 0
+      }
+      return session.text(key, params)
+    }
+
     if (runtime.config.defaultPromptSw) {
       if (session.user.authority < session.resolve(runtime.config.authLvDefault)) {
-        return session.text('internal.low-authority')
+        return rejectBeforeGeneration('internal.low-authority')
       }
       if (session.user.authority < session.resolve(runtime.config.authLv)) {
+        if (options.enhance) return rejectBeforeGeneration('internal.low-authority')
         input = ''
         options = options.resolution ? { resolution: options.resolution } : {}
       }
     } else if (
       !runtime.config.defaultPromptSw
       && session.user.authority < session.resolve(runtime.config.authLv)
-    ) return session.text('internal.low-auth')
+    ) return rejectBeforeGeneration('internal.low-auth')
 
-    const haveInput = !!input?.trim()
+    const haveInput = !!input?.trim() || !!options._imageUrls?.length
+    if (!haveInput && options.enhance) return rejectBeforeGeneration('commands.novelai.messages.expect-image')
     if (!haveInput && !runtime.config.defaultPromptSw) return session.execute('help novelai')
-
-
 
     const { batch = 1, iterations = 1 } = options
     const total = batch * iterations
     if (total > runtime.config.maxIterations) {
-      return session.text('commands.novelai.messages.exceed-max-iteration', [runtime.config.maxIterations])
+      return rejectBeforeGeneration('commands.novelai.messages.exceed-max-iteration', [runtime.config.maxIterations])
     }
 
     const allowText = runtime.useFilter(runtime.config.features.text)(session)
@@ -160,7 +172,7 @@ async function generateImageInner(runtime: Runtime, session: Session<'authority'
     let imgUrl: string, image: ImageData
     if (haveInput) {
       // 文本清理：移除 img 元素标记，保留纯文本 prompt
-      const extracted = extractImages(input)
+      const extracted = extractImages(input || '')
       input = extracted.input
 
       // 图片 URL 优先级：
@@ -168,13 +180,13 @@ async function generateImageInner(runtime: Runtime, session: Session<'authority'
       // 2. 字符串兜底（重画等复用旧 input 的场景）
       const urls = options._imageUrls?.length ? options._imageUrls : extracted.urls
       if (urls.length) {
-        if (!allowImage) throw new SessionError('commands.novelai.messages.invalid-content')
-        if (urls.length > 1) throw new SessionError('commands.novelai.messages.too-many-images')
+        if (!allowImage) return rejectBeforeGeneration('commands.novelai.messages.invalid-content')
+        if (urls.length > 1) return rejectBeforeGeneration('commands.novelai.messages.too-many-images')
         imgUrl = urls[0]
       }
 
       if (options.enhance && !imgUrl) {
-        return session.text('commands.novelai.messages.expect-image')
+        return rejectBeforeGeneration('commands.novelai.messages.expect-image')
       }
 
       // 局部重绘模式：使用 options._originalUrl（在命令 action 中已保存）
@@ -182,20 +194,20 @@ async function generateImageInner(runtime: Runtime, session: Session<'authority'
         if (options._originalUrl) {
           imgUrl = options._originalUrl
         } else if (!imgUrl) {
-          return session.text('commands.novelai.messages.expect-image')
+          return rejectBeforeGeneration('commands.novelai.messages.expect-image')
         }
       }
 
       if (!input.trim() && !runtime.config.basePrompt) {
-        return session.text('commands.novelai.messages.expect-prompt')
+        return rejectBeforeGeneration('commands.novelai.messages.expect-prompt')
       }
     }
 
     if (!allowText && !imgUrl) {
-      return session.text('commands.novelai.messages.expect-image')
+      return rejectBeforeGeneration('commands.novelai.messages.expect-image')
     }
 
-    if (haveInput && runtime.config.translator && runtime.ctx.translator && !options.noTranslator) {
+    if (input?.trim() && runtime.config.translator && runtime.ctx.translator && !options.noTranslator) {
       try {
         input = await runtime.ctx.translator.translate({ input, target: 'en' })
       } catch (err) {
@@ -203,8 +215,18 @@ async function generateImageInner(runtime: Runtime, session: Session<'authority'
       }
     }
 
-    const [errPath, prompt, uc] = parseInput(session, input, runtime.config, options.override, options.undesired)
-    if (errPath) return session.text(errPath)
+    const [errPath, originalPrompt, uc] = parseInput(session, input, runtime.config, options.override, options.undesired)
+    if (errPath) return rejectBeforeGeneration(errPath)
+
+    const model = modelMap[options.model || runtime.config.model]
+    const maxEnhance = options.enhance && options.enhanceScale === 'max'
+    const prompt = options.enhance ? enhancePrompt(originalPrompt, model, options.enhanceScale) : originalPrompt
+    if (options.enhance) {
+      if (!['token', 'login'].includes(runtime.config.type)) return rejectBeforeGeneration('commands.novelai.messages.enhance-backend')
+      if (maxEnhance && !isNovelAIV5Model(model)) return rejectBeforeGeneration('commands.novelai.messages.enhance-max')
+      const error = resolutionError(session, runtime.config, options.resolution)
+      if (error) return rejectBeforeGeneration(error.path, error.param)
+    }
 
     let token: string
     try {
@@ -215,47 +237,35 @@ async function generateImageInner(runtime: Runtime, session: Session<'authority'
     } catch (err) {
       runtime.ctx.logger.error(`获取token失败: ${err.message}`, err)
       if (err instanceof NetworkError) {
-        return session.text(err.message, err.params)
+        return rejectBeforeGeneration(err.message, err.params)
       }
       runtime.ctx.logger.error(err)
-      return session.text('commands.novelai.messages.unknown-error')
+      return rejectBeforeGeneration('commands.novelai.messages.unknown-error')
     }
-
-    const model = modelMap[options.model]
 
     // Opus 免费额度耗尽时默认保护 Anlas，不允许 V5 请求继续提交。
     // 开启 opusQuotaAllowAnlas 后跳过此保护，由 NovelAI 按实际规则扣除 Anlas。
     if (['token', 'login'].includes(runtime.config.type) &&
       isNovelAIV5Model(model) &&
       !runtime.config.opusQuotaAllowAnlas) {
-      const rejectV5ByQuota = async (message: string) => {
-        // novelai 命令会在入队前预扣插件点数；额度熔断属于入队后的检查，必须退款。
-        const deductedPoints = (options as any)?._deductedPoints || 0
-        if (deductedPoints > 0 && runtime.config.pointsEnabled) {
-          await runtime.membershipSystem.refundPoints(session.userId, deductedPoints)
-          ; (options as any)._deductedPoints = 0
-        }
-        return session.text(message)
-      }
-
       try {
         const subscription = await fetchSubscription(runtime.ctx, runtime.config, token)
         if (subscription.tier === 3) {
           if (!subscription.active || !subscription.usage || typeof subscription.usage.percent !== 'number') {
             runtime.ctx.logger.warn('无法确认 Opus 免费额度，已阻止 V5 生图以保护 Anlas')
-            return rejectV5ByQuota('commands.novelai.messages.opus-quota-check-failed')
+            return rejectBeforeGeneration('commands.novelai.messages.opus-quota-check-failed')
           }
           if (isOpusQuotaExhausted(subscription)) {
-            return rejectV5ByQuota('commands.novelai.messages.opus-quota-exhausted')
+            return rejectBeforeGeneration('commands.novelai.messages.opus-quota-exhausted')
           }
         }
       } catch (err) {
         runtime.ctx.logger.warn(`查询 Opus 免费额度失败，已阻止 V5 生图: ${err?.message || err}`)
-        return rejectV5ByQuota('commands.novelai.messages.opus-quota-check-failed')
+        return rejectBeforeGeneration('commands.novelai.messages.opus-quota-check-failed')
       }
     }
 
-    const seed = options.seed || Math.floor(Math.random() * Math.pow(2, 32))
+    const seed = options.seed ?? Math.floor(Math.random() * Math.pow(2, 32))
 
     const parameters: Dict = {
       seed,
@@ -269,15 +279,32 @@ async function generateImageInner(runtime: Runtime, session: Session<'authority'
       steps: options.steps ?? session.resolve(imgUrl ? runtime.config.imageSteps : runtime.config.textSteps),
     }
 
+    const billed = options.resolution ?? defaultResolution(session, runtime.config)
+    const size = maxEnhance ? options._enhanceSource : billed
+    // 未开启本地点数时也不应把高分辨率、高步数请求记作 V5 免费用量。
+    if (isNovelAIV5Model(model) && options._nai5FreeCount == null
+      && !inStandardRange(billed.width * billed.height, model === 'nai-diffusion-5-full-medium' ? 14 : parameters.steps)) {
+      options._nai5FreeCount = 0
+    }
+    if (maxEnhance) parameters.upscaled_enhance = true
+    parameters.width = size.width
+    parameters.height = size.height
     if (imgUrl) {
       try {
-        image = await download(runtime.ctx, imgUrl)
+        image = options._enhanceImage ?? await download(runtime.ctx, imgUrl)
+        if (options.enhance) {
+          const source = getImageSize(image.buffer)
+          if (source.width !== options._enhanceSource.width || source.height !== options._enhanceSource.height) {
+            return rejectBeforeGeneration('commands.novelai.messages.enhance-changed')
+          }
+          parameters.image = await prepareImage(image, size, model)
+        }
       } catch (err) {
         if (err instanceof NetworkError) {
-          return session.text(err.message, err.params)
+          return rejectBeforeGeneration('commands.novelai.messages' + err.message, err.params)
         }
         runtime.ctx.logger.error(err)
-        return session.text('commands.novelai.messages.download-error')
+        return rejectBeforeGeneration('commands.novelai.messages.download-error')
       }
 
       // 局部重绘的"重画"逻辑：如果有 URL 但没有 Base64，说明是重画任务，需要重新计算
@@ -302,7 +329,7 @@ async function generateImageInner(runtime: Runtime, session: Session<'authority'
             maskImageData = await download(runtime.ctx, options._maskUrl)
           } catch (err) {
             runtime.ctx.logger.error(`[Inpaint] 遮罩图片下载失败: ${err}`)
-            return session.text('commands.novelai.messages.inpaint-url-expired')
+            return rejectBeforeGeneration('commands.novelai.messages.inpaint-url-expired')
           }
 
           // 3. 重新提取遮罩
@@ -322,7 +349,7 @@ async function generateImageInner(runtime: Runtime, session: Session<'authority'
 
         } catch (err) {
           runtime.ctx.logger.error(`[Inpaint] 重画数据恢复失败: ${err}`)
-          return session.text('commands.novelai.messages.inpaint-url-expired')
+          return rejectBeforeGeneration('commands.novelai.messages.inpaint-url-expired')
         }
       }
 
@@ -334,38 +361,8 @@ async function generateImageInner(runtime: Runtime, session: Session<'authority'
         }
       }
 
-      if (options.enhance) {
-        const size = getImageSize(image.buffer)
-        if (size.width + size.height !== 1280) {
-          return session.text('commands.novelai.messages.invalid-size')
-        }
-        Object.assign(parameters, {
-          height: size.height * 1.5,
-          width: size.width * 1.5,
-          noise: options.noise ?? 0,
-          strength: options.strength ?? 0.2,
-        })
-      } else {
-        if (!options.resolution) {
-          const resolution = session.resolve(runtime.config.resolution)
-          options.resolution = typeof resolution === 'string' ? orientMap[resolution] : resolution
-        }
-        Object.assign(parameters, {
-          height: options.resolution.height,
-          width: options.resolution.width,
-          noise: options.noise ?? session.resolve(runtime.config.noise),
-          strength: options.strength ?? session.resolve(runtime.config.strength),
-        })
-      }
-    } else {
-      if (!options.resolution) {
-        const resolution = session.resolve(runtime.config.resolution)
-          options.resolution = typeof resolution === 'string' ? orientMap[resolution] : resolution
-      }
-      Object.assign(parameters, {
-        height: options.resolution.height,
-        width: options.resolution.width,
-      })
+      parameters.noise = options.noise ?? session.resolve(runtime.config.noise)
+      parameters.strength = options.strength ?? session.resolve(runtime.config.strength)
     }
 
 
@@ -373,12 +370,25 @@ async function generateImageInner(runtime: Runtime, session: Session<'authority'
       parameters.strength ??= session.resolve(runtime.config.strength)
     }
 
+    const recordUsage = () => {
+      if (!runtime.config.membershipEnabled) return
+      const model = options.model || runtime.config.model
+      const count = options.batch || 1
+      const free = Math.min(options._nai5FreeCount ?? count, count)
+      runtime.membershipSystem.incrementUsage(session.userId, 1, model, free)
+      if (options._reservedNai5) {
+        const weight = runtime.membershipSystem.getNai5UsageWeight(model)
+        options._reservedNai5 = Math.max(0, Math.round((options._reservedNai5 - free * weight) * 10) / 10)
+      }
+      if (options._nai5FreeCount != null) options._nai5FreeCount -= free
+    }
+
     const getRandomId = () => Math.random().toString(36).slice(2)
     const container = Array(iterations).fill(0).map(getRandomId)
     if (runtime.config.maxConcurrency) {
       const store = runtime.tasks[session.cid] ||= new Set()
       if (store.size >= runtime.config.maxConcurrency) {
-        return session.text('commands.novelai.messages.concurrent-jobs')
+        return rejectBeforeGeneration('commands.novelai.messages.concurrent-jobs')
       } else {
         container.forEach((id) => store.add(id))
       }
@@ -439,7 +449,7 @@ async function generateImageInner(runtime: Runtime, session: Session<'authority'
           parameters.cfg_rescale = options.rescale ?? session.resolve(runtime.config.rescale)
 
           // Medium 档（Effort=Medium）官网固定参数：14 步、k_euler_ancestral、
-          // 关闭 cfg_rescale、ucPreset=2（heavy）。计费侧已同步按 14 步计算。
+          // 关闭 cfg_rescale、ucPreset=2（heavy）。计费使用 Medium 独立公式。
           if (model === 'nai-diffusion-5-full-medium') {
             parameters.steps = 14
             parameters.sampler = 'k_euler_ancestral'
@@ -692,22 +702,18 @@ async function generateImageInner(runtime: Runtime, session: Session<'authority'
               }
             } else {
               action = 'img2img'
-              // 普通img2img使用原图
-              if (image.base64.includes('base64,')) {
-                const base64Data = image.base64.split('base64,')[1]
-                parameters.image = base64Data
-              } else {
-                parameters.image = image.base64
-              }
+              if (!options.enhance) parameters.image = image.base64.split('base64,').pop()
             }
-
-            // 添加必要的img2img参数
-            parameters.strength = options.strength ?? session.resolve(runtime.config.strength)
-            parameters.noise = options.noise ?? session.resolve(runtime.config.noise)
 
             // 公共的img2img参数
             parameters.add_original_image = false // 不需要在结果中添加原始图像
-            parameters.extra_noise_seed = parameters.seed // 使用相同的种子作为额外噪声种子
+            parameters.extra_noise_seed = options.enhance ? parameters.seed - 1 : parameters.seed
+            if (options.enhance) {
+              parameters.color_correct = false
+              parameters.sm = false
+              parameters.sm_dyn = false
+              parameters.n_samples = 1
+            }
 
             // 局部重绘特有参数
             if (options.inpaint && options._maskBase64) {
@@ -1026,83 +1032,8 @@ async function generateImageInner(runtime: Runtime, session: Session<'authority'
 
       if (!dataUrl.trim()) return await session.send(session.text('commands.novelai.messages.empty-response'))
 
-      // 图片审核
-      // 审核范围：总开关 → 私聊开关/群聊过滤 → 排除群列表。
-      // excludedGroups 优先级高于 enabledGroups；空 enabledGroups 表示所有未排除的群。
-      const enabledGroups = runtime.config.enabledGroups || []
-      const excludedGroups = runtime.config.excludedGroups || []
-      const shouldReview = Boolean(
-        runtime.config.imageReviewEnabled &&
-        (session.guildId
-          ? !excludedGroups.includes(session.guildId) &&
-            (!enabledGroups.length || enabledGroups.includes(session.guildId))
-          : runtime.config.reviewPrivate === true)
-      )
-
-      if (shouldReview) {
-        try {
-          if (runtime.config.debugLog) {
-            runtime.ctx.logger.info('[图片审核] 开始图片审核...')
-          }
-          const auditResult: AuditResult = await auditImage(runtime.ctx, dataUrl, runtime.config)
-
-          if (!auditResult.pass) {
-            // 审核未通过的警告日志保留
-            runtime.ctx.logger.warn(`[图片审核] 审核未通过: ${auditResult.message}, 分数: ${auditResult.score}`)
-
-            // 审核不通过也扣减使用次数
-            if (runtime.config.membershipEnabled) {
-              const model = options.model || runtime.config.model
-              const nai5Count = options.batch || 1
-              // 只有免费额度内的张数扣 nai5 额度；点数支付的部分不扣
-              const freeQuota = (options as any)._nai5FreeCount
-              const freeCount = typeof freeQuota === 'number' ? Math.min(freeQuota, nai5Count) : nai5Count
-              runtime.membershipSystem.incrementUsage(session.userId, 1, model, freeCount)
-              if ((options as any)._reservedNai5) {
-                // Medium 每张按 0.6 权重消耗预占额度
-                const weight = runtime.membershipSystem.getNai5UsageWeight(model)
-                ; (options as any)._reservedNai5 = Math.max(0, (options as any)._reservedNai5 - Math.round(freeCount * weight * 10) / 10)
-              }
-              if (typeof freeQuota === 'number') {
-                ; (options as any)._nai5FreeCount = Math.max(0, freeQuota - freeCount)
-              }
-            }
-
-            // 如果启用了禁言功能，则禁言用户
-            if (runtime.config.muteOnReviewFailed && session.guildId && session.userId) {
-              try {
-                // 将秒转换为毫秒，Koishi的muteGuildMember API通常需要毫秒单位
-                const muteTimeMs = runtime.config.muteTime * 1000
-                if (runtime.config.debugLog) runtime.ctx.logger.info(`禁言用户 ${session.username || session.userId} ${runtime.config.muteTime}秒 (${muteTimeMs}毫秒)`)
-
-                try {
-                  await session.bot.muteGuildMember(session.guildId, session.userId, muteTimeMs)
-                  if (runtime.config.debugLog) runtime.ctx.logger.info('禁言成功')
-                } catch (err) {
-                  runtime.ctx.logger.error(`禁言失败: ${err}`)
-                }
-                return await session.send(h('at', { id: session.userId }) + ' ' + session.text('commands.novelai.messages.image-review-failed-muted', [runtime.config.muteTime]))
-              } catch (muteError) {
-                runtime.ctx.logger.error(`禁言用户失败: ${muteError}, 平台: ${session.platform}, 错误类型: ${muteError?.constructor?.name}`)
-              }
-            }
-
-            return await session.send(session.text('commands.novelai.messages.image-review-failed'))
-          }
-
-          if (runtime.config.debugLog) {
-            runtime.ctx.logger.info(`[图片审核] 审核通过: ${auditResult.message}, 分数: ${auditResult.score}`)
-          }
-        } catch (error) {
-          // 错误日志保留
-          runtime.ctx.logger.error(`[图片审核] 审核出错: ${error}`)
-          // 如果配置为审核失败时阻止，则不发送图片
-          if (runtime.config.imageReviewFailAction === 'block') {
-            return await session.send(session.text('commands.novelai.messages.image-review-error'))
-          }
-          // 否则继续发送图片
-        }
-      }
+      const blocked = await reviewResult(runtime, session, dataUrl, recordUsage)
+      if (blocked !== undefined) return await session.send(blocked)
 
       function getContent() {
         const output = session.resolve(options.output ?? runtime.config.output)
@@ -1144,31 +1075,9 @@ async function generateImageInner(runtime: Runtime, session: Session<'authority'
       runtime.ctx.logger.debug(`${session.uid}: ${finalPrompt}`)
       const messageIds = await session.send(getContent())
 
-      // 图片发送成功后，增加使用次数
-      if (runtime.config.membershipEnabled) {
-        const model = options.model || runtime.config.model
-        const nai5Count = options.batch || 1
-        // 只有免费额度内的张数扣 nai5 额度；点数支付的部分不扣（保住 0.x 残余额度）
-        const freeQuota = (options as any)._nai5FreeCount
-        const freeCount = typeof freeQuota === 'number' ? Math.min(freeQuota, nai5Count) : nai5Count
-        runtime.membershipSystem.incrementUsage(session.userId, 1, model, freeCount)
-        if ((options as any)._reservedNai5) {
-          // Medium 每张按 0.6 权重消耗预占额度
-          const weight = runtime.membershipSystem.getNai5UsageWeight(model)
-          ; (options as any)._reservedNai5 = Math.max(0, (options as any)._reservedNai5 - Math.round(freeCount * weight * 10) / 10)
-        }
-        if (typeof freeQuota === 'number') {
-          ; (options as any)._nai5FreeCount = Math.max(0, freeQuota - freeCount)
-        }
-      }
+      recordUsage()
 
-      if (messageIds.length && runtime.config.recallTimeout) {
-        runtime.ctx.setTimeout(() => {
-          for (const id of messageIds) {
-            session.bot.deleteMessage(session.channelId, id)
-          }
-        }, runtime.config.recallTimeout)
-      }
+      scheduleRecall(runtime, session, messageIds)
     }
 
     while (container.length) {

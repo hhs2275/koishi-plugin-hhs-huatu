@@ -30,13 +30,16 @@ export const usage = `
 | \`nai4-5\` | \`nai-diffusion-4-5-full\` | V4.5 全量模型 |
 | \`nai4-5c\` | \`nai-diffusion-4-5-curated\` | V4.5 精选模型 |
 | \`nai5\` | \`nai-diffusion-5-full\` | V5 全量模型 |
-| \`nai5m\` | \`nai-diffusion-5-full-medium\` | V5 Medium（Effort=Medium，固定 14 步，每次扣 0.6 次 nai5 额度） |
+| \`nai5m\` | \`nai-diffusion-5-full-medium\` | V5 Medium（Effort=Medium，固定 14 步，常规免费档每张占 0.6 次 nai5 额度） |
 | \`nai5c\` | \`nai-diffusion-5-curated\` | V5 精选模型 |
 
 ### 🛠️ 功能列表
 
 **🎨 绘图核心**
 * **全面支持**：文生图、图生图基础功能完整。
+* **增强与放大收图**：优先使用同条附图，其次使用引用图。没有图片时会提示你在 60 秒内发一张图，等待期间不扣点。
+* **独立超分 (Upscale)**：NovelAI 后端发送 \`放大 --estimate\` 查询费用。发送 \`放大\` 将宽高各放大 2 倍，按原图收取 1～4 Anlas。
+* **图片增强 (Enhance)**：用 \`nai5 -e --estimate\` 预估费用。V5 默认优先 Max，移除 \`--estimate\` 才会生成。
 * **局部重绘 (Inpaint)**：支持对图片特定区域进行重绘。
 * **导演工具**：novelai官网的导演工具功能。
 * **V4 角色提示词**：novelai官网的多角色提示词系统。

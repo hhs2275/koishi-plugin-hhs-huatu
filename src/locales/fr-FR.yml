@@ -13,7 +13,10 @@ commands:
       enhance: améliorer
 
     options:
-      enhance: Mode d'amélioration d'image
+      enhance: "Joignez une image, répondez à une image ou envoyez-la ensuite. V5 privilégie Max. Estimation avec --estimate"
+      magnitude: "Niveau 1 à 5 (3 par défaut). Ajuster l’intensité avec -N et le bruit avec -n"
+      enhanceScale: "Facteur 1, 1.5, 2 ou max selon le modèle et l’image. Incompatible avec -r"
+      estimate: "Estimer le coût de l’amélioration sans génération ni débit"
       model: Définir le modèle de génération
       resolution: |-
         Définir la taille de l'image
@@ -62,6 +65,10 @@ commands:
       expect-prompt: Veuillez entrer des tags.
       expect-image: Veuillez fournir une image.
       too-many-images: Trop d'images.
+      source-wait-image: "Envoyez une image PNG ou JPEG sous 60 secondes. Le traitement démarre automatiquement et peut être payant."
+      source-wait-estimate: "Envoyez une image PNG ou JPEG sous 60 secondes pour une estimation gratuite."
+      source-timeout: "Délai dépassé. Opération annulée."
+      source-no-image: "Aucune image reçue. Opération annulée."
       invalid-content: Contenu invalide dans l'entrée.
       latin-only: Seule l'entrée en anglais est acceptée.
       too-many-words: Trop de mots dans l'entrée.
@@ -70,7 +77,21 @@ commands:
       waiting: "File d'attente totale : {0} tâches | Votre file d'attente : {1} tâches"
       pending: "File d'attente totale : {0} tâches | Votre file d'attente : {1} tâches"
       exceed-redraw-limit: Limite de redessin maximum dépassée ({0})
-      invalid-size: La fonction d'amélioration ne fonctionne qu'avec les images générées. Pour img2img normal, veuillez utiliser « dessiner » au lieu de « améliorer ».
+      enhance-inpaint: "Choisissez entre l’amélioration (-e) et la retouche locale (-M)."
+      enhance-cost-limit: "Le coût de base dépasse 140 Anlas. Réduisez l’intensité, les étapes ou le facteur."
+      enhance-range: "Intensité -N de 0.01 à 0.99 et bruit -n de 0 à 0.99."
+      enhance-backend: "L’amélioration nécessite une connexion ou un jeton NovelAI."
+      enhance-single: "Une image à la fois. Retirez -b et -i. Pour répéter, utilisez 重画 3."
+      enhance-conflict: "Choisissez le facteur -z ou la taille -r."
+      enhance-level: "Choisissez un niveau de -E 1 à -E 5."
+      enhance-steps: "Choisissez un nombre entier de 1 à 50 étapes dans la limite configurée."
+      enhance-scale: "Utilisez -z 1, -z 1.5, -z 2 ou -z max."
+      enhance-max: "Max nécessite V5 et des dimensions multiples de 64. Utilisez -r pour une taille personnalisée."
+      enhance-unavailable: "Facteur indisponible pour {width}×{height}. Options possibles {scales}."
+      enhance-changed: "Les dimensions ont changé. Renvoyez la commande avec l’image."
+      enhance-preview: "Amélioration ({scale})  Taille facturée {width}×{height}, {steps} étapes\nIntensité {strength}, bruit {noise}\nEstimation avec quota Opus disponible {anlas} Anlas"
+      enhance-exhausted: "Environ {paid} Anlas si le quota V5 est épuisé et la génération payante activée"
+      enhance-points: "Coût local estimé à {points} points (aucun débit)"
       invalid-resolution: "Utilisez des entiers positifs pour la largeur et la hauteur, par exemple -r 832x1216."
       size-exceeded: "La taille {width}x{height} doit rester sous le seuil de {limit} pixels. Essayez -r {recommended}."
       side-exceeded: "La taille {width}x{height} dépasse la limite de {limit} pixels par côté. Essayez -r {recommended}."
@@ -165,8 +186,15 @@ commands:
       upscaler2: Définir le modèle d'agrandissement 2
       upscaler2visibility: Définir la visibilité de l'agrandisseur 2
       upscaleFirst: Agrandir avant la restauration du visage
+      estimate: "Estimer la taille et le coût sans agrandir"
 
     messages:
+      fixed: "NovelAI double la largeur et la hauteur. Joignez une image à agrandir ou agrandir --estimate."
+      nai-only: "Seul NovelAI prend en charge les estimations."
+      price: "Agrandissement {width}×{height} → {outWidth}×{outHeight}, coût estimé de {cost} Anlas"
+      too-large: "Image {width}×{height} trop grande. Limites de {limit} pixels et {side} par côté."
+      failed: "Échec de l’agrandissement. Vérifiez les frais avant de réessayer."
+      anlas: "Solde Anlas NovelAI insuffisant."
       expect-image: Veuillez fournir une image.
       download-error: Échec de l'analyse de l'image.
       unknown-error: Une erreur inconnue s'est produite.

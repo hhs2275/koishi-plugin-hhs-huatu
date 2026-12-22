@@ -3,7 +3,10 @@ import { Context, h, Session, trimSlash } from 'koishi'
 import { Config, defaultResolution, modelMap, models, parseResolution, resolutionError, sampler, scheduler, upscalers } from '../config'
 import * as v5Reference from '../services/preciseReferenceV5'
 import { ImageData, StableDiffusionWebUI } from '../types'
-import { download, extractImages, forceDataPrefix, NetworkError } from '../utils'
+import * as enhance from '../services/enhance'
+import { runUpscale } from '../services/upscale'
+import { collectSourceImage } from '../interactions/sourceImage'
+import { download, extractImages, forceDataPrefix, getImageSize, NetworkError } from '../utils'
 import { Runtime } from '../runtime'
 import { runInpaintInteraction, taskSizeError } from '../interactions/inpaint'
 import { runPreciseRefInteraction } from '../interactions/preciseRef'
@@ -14,6 +17,9 @@ function extractOptionsFromUndesired(undesired: string): { cleanedUndesired: str
 
   // 定义选项模式，按优先级排序（更具体的模式在前）
   const optionPatterns = [
+    { pattern: /(?:^|\s)(?:-E|--magnitude)(?:\s+|=)(\S+)/g, key: 'magnitude' },
+    { pattern: /(?:^|\s)(?:-z|--enhance-scale)(?:\s+|=)(\S+)/g, key: 'enhanceScale' },
+    { pattern: /(?:^|\s)--estimate(?=\s|$)/g, key: 'estimate', value: true },
     // 带引号的选项（优先级最高）
     { pattern: /-K\s+["']([^"']*)["']/g, key: 'chars' },
     { pattern: /-m\s+["']([^"']*)["']/g, key: 'model' },
@@ -33,8 +39,10 @@ function extractOptionsFromUndesired(undesired: string): { cleanedUndesired: str
     { pattern: /-t\s+(\d+)/g, key: 'steps' },
     { pattern: /-c\s+([\d.]+)/g, key: 'scale' },
     { pattern: /-R\s+([\d.]+)/g, key: 'rescale' },
-    { pattern: /-n\s+([\d.]+)/g, key: 'noise' },
-    { pattern: /-N\s+([\d.]+)/g, key: 'strength' },
+    { pattern: /(?:^|\s)(?:-n|--noise)\s+(\S+)/g, key: 'noise' },
+    { pattern: /(?:^|\s)(?:-N|--strength)\s+(\S+)/g, key: 'strength' },
+    { pattern: /(?:^|\s)(?:-e|--enhance)(?=\s|$)/g, key: 'enhance', value: true },
+    { pattern: /(?:^|\s)(?:-M|--inpaint)(?=\s|$)/g, key: 'inpaint', value: true },
     // Variety+ 纯开关：裸 -v 即开启；兼容旧写法 "-v <数值>"（数值一并吞掉，不再使用）。
     // 前瞻要求 -v 前是行首/空白、后不能紧跟词字符，避免误吞 "-very" 之类文本；
     // "-v 1girl" 中的 "1girl" 因数字组后瞻失配而完整保留。
@@ -72,6 +80,10 @@ function extractOptionsFromUndesired(undesired: string): { cleanedUndesired: str
 }
 
 
+function usesEnhance(options: Record<string, unknown>) {
+  return options.enhance || options.magnitude != null || options.enhanceScale != null || options.estimate
+}
+
 export function registerNovelai(ctx: Context, config: Config, runtime: Runtime) {
   const { membershipSystem, queueSystem, useFilter, useBackend, thirdParty, noImage, some, step } = runtime
   const recentCommandMessages = new Map<string, number>()
@@ -106,6 +118,16 @@ export function registerNovelai(ctx: Context, config: Config, runtime: Runtime) 
       /^(\S*?nai4)[\u2010-\u2015\u2212\uFE63\uFF0D](5c?)(?=\s|$)/i,
       '$1-$2',
     )
+    // 部分适配器把图片紧接在开关后，Koishi 会把 -e<img .../> 当成组合短选项。
+    if (session.stripped.content.includes('<img')) {
+      if (/^\S*?(?:放大|超分|upscale|拡大|agrandir|vergrößern)(?=\s|<img)/i.test(session.stripped.content)) {
+        session.stripped.content = session.stripped.content.replace(/(\S)(?=<img\b)/g, '$1 ')
+      }
+      const name = session.stripped.content.split(/\s/, 1)[0].replace(/^[^\w]+/, '').toLowerCase()
+      if (Object.hasOwn(cmd._aliases, name)) {
+        session.stripped.content = session.stripped.content.replace(/(\s(?:-e|--enhance|--estimate|(?:-E|-z|-N|-n|--magnitude|--enhance-scale)\s+[^\s<]+))(?=<img\b)/g, '$1 ')
+      }
+    }
   })
 
   const cmd = ctx.command('novelai [prompts...]')
@@ -122,6 +144,9 @@ export function registerNovelai(ctx: Context, config: Config, runtime: Runtime) 
     .shortcut('imagine', { i18n: true, fuzzy: true })
     .shortcut('enhance', { i18n: true, fuzzy: true, options: { enhance: true } })
     .option('enhance', '-e', { hidden: some(thirdParty, noImage) })
+    .option('magnitude', '-E <level:string>', { hidden: some(thirdParty, noImage) })
+    .option('enhanceScale', '-z, --enhance-scale <factor:string>', { hidden: some(thirdParty, noImage) })
+    .option('estimate', '--estimate', { hidden: some(thirdParty, noImage) })
     .option('model', '-m <model>', { type: models, hidden: thirdParty })
     .option('resolution', '-r <resolution>', { type: parseResolution })
     .option('output', '-o', { type: ['minimal', 'default', 'verbose'] })
@@ -152,28 +177,42 @@ export function registerNovelai(ctx: Context, config: Config, runtime: Runtime) 
     .option('undesired', '-u <undesired:text>')
     .option('noTranslator', '-T', { hidden: () => !ctx.translator || !config.translator })
     .option('iterations', '-i <iterations:posint>', { fallback: 1, hidden: () => config.maxIterations <= 1 })
-    .option('batch', '-b <batch:option>', { fallback: 1, hidden: () => config.maxIterations <= 1 })
+    .option('batch', '-b <batch:posint>', { fallback: 1, hidden: () => config.maxIterations <= 1 })
     .option('chars', '-K <chars>')
     .option('inpaint', '-M', { hidden: thirdParty })
     .option('preciseRef', '-P', { hidden: thirdParty, params: { max: config.maxPreciseRefImages } })
     .option('preciseRefParams', '-p <params:string>', { hidden: thirdParty })  // 精准参考参数
 
-    .action(async ({ session, options, name }, ...prompts) => {
+    .action(async ({ session, options, root }, ...prompts) => {
       if (isDuplicateCommand(session)) return
+
+      // Koishi 会把引用内容追加为末尾参数，-u 还会把它直接拼到反向提示词后。
+      // 增强单独从引用取图，不能把引用里的文字和选项当成本次指令。
+      const quote = root && session.quote?.content ? h.unescape(session.quote.content) : ''
+      if (quote && options.undesired?.endsWith(quote)) {
+        const own = options.undesired.slice(0, -quote.length)
+        if (usesEnhance(options) || usesEnhance(extractOptionsFromUndesired(own).extractedOptions)) {
+          options.undesired = own
+        }
+      } else if (quote && prompts.at(-1) === quote && usesEnhance(options)) {
+        prompts.pop()
+      }
 
       // 将 prompts 数组转换为字符串
       let input = prompts.join(' ')
 
       // 从元素树提取图片 URL（官方推荐方式，attrs.src 已反转义），
       // 供 generateImage / inpaint 等后续流程使用，并随 options 保存供重画复用
-      const imageUrls = h.select(session.elements ?? [], 'img').map(el => el.attrs.src)
-      if (imageUrls.length) {
-        ; (options as any)._imageUrls = imageUrls
-      }
+      let imageUrls = h.select(session.elements ?? [], 'img').map(el => el.attrs.src)
 
       // 处理可能被错误包含在 undesired 中的其他选项
       if (options.undesired) {
-        const { cleanedUndesired, extractedOptions } = extractOptionsFromUndesired(options.undesired)
+        // -u 读取剩余全文，先取出末尾的图片，避免把链接当作选项或反向提示词。
+        const negative = extractImages(options.undesired)
+        if (!imageUrls.length && negative.urls.length) {
+          imageUrls = [...extractImages(input).urls, ...negative.urls]
+        }
+        const { cleanedUndesired, extractedOptions } = extractOptionsFromUndesired(negative.input)
         options.undesired = cleanedUndesired
 
         // 将提取的选项合并到 options 中
@@ -197,8 +236,8 @@ export function registerNovelai(ctx: Context, config: Config, runtime: Runtime) 
         ctx.logger.info(`[Characters Debug] 接收到的 options: ${JSON.stringify(options)}`)
       }
 
-      // 如果没有提供prompt参数，直接返回帮助信息
-      if (!input?.trim()) {
+      if (usesEnhance(options)) options.enhance = true
+      if (!input?.trim() && !options.enhance) {
         return session.execute('help novelai')
       }
 
@@ -217,7 +256,6 @@ export function registerNovelai(ctx: Context, config: Config, runtime: Runtime) 
         }
       }
 
-      const now = Date.now()
       const userId = session.userId
 
       // 在任何上传交互前拦截不支持的 V5 组合（尤其是 -P -M）。
@@ -225,11 +263,47 @@ export function registerNovelai(ctx: Context, config: Config, runtime: Runtime) 
         const error = v5Reference.usageError(modelMap[options.model || config.model], config.type, options.inpaint)
         if (error) return session.text(error)
       }
-      // 未指定 -r 的局部重绘要等读取原图后再检查。
-      if (!options.inpaint) options.resolution ??= defaultResolution(session, config)
+      // 增强的尺寸和强度同时参与计费、重画与实际请求，必须在预扣前确定。
+      let enhanceImage: ImageData
+      if (options.enhance) {
+        const invalid = enhance.validate(runtime, session, options)
+        if (invalid) return invalid
+        if (session.user.authority < session.resolve(config.authLv)
+          || (config.defaultPromptSw && session.user.authority < session.resolve(config.authLvDefault))) {
+          return session.text('internal.low-authority')
+        }
+        if (!useFilter(config.features.image)(session)) return session.text('commands.novelai.messages.invalid-content')
+        const extracted = extractImages(input)
+        input = extracted.input.trim()
+        if (!options.estimate && !input && (options.override || !session.resolve(config.basePrompt))) {
+          return session.text('commands.novelai.messages.expect-prompt')
+        }
+        const source = await collectSourceImage(session, imageUrls.length ? imageUrls : extracted.urls, options.estimate)
+        if (source.error) return source.error
+        imageUrls = [source.url]
+        try {
+          enhanceImage = await download(runtime.ctx, imageUrls[0])
+          const { width, height } = getImageSize(enhanceImage.buffer)
+          if (!width || !height) return session.text('commands.novelai.messages.download-error')
+          const error = enhance.resolveSize(session, options, { width, height }, modelMap[options.model || config.model])
+          if (error) return error
+        } catch (err) {
+          if (err instanceof NetworkError) return session.text('commands.novelai.messages' + err.message, err.params)
+          return session.text('commands.novelai.messages.download-error')
+        }
+      } else if (!options.inpaint) {
+        options.resolution ??= defaultResolution(session, config)
+      }
+      if (imageUrls.length) {
+        ; (options as any)._imageUrls = imageUrls
+      }
       if (options.resolution) {
         const error = taskSizeError(runtime, session, options, options.resolution)
         if (error) return error
+      }
+      // 官网计价模块对单张基础费用超过 140 Anlas 的参数返回无效。
+      if (options.enhance && enhance.paidCost(options, modelMap[options.model || config.model]) > 140) {
+        return session.text('commands.novelai.messages.enhance-cost-limit')
       }
       const inpaintResult = await runInpaintInteraction(runtime, session, options, input)
       if (inpaintResult.error) return inpaintResult.error
@@ -237,6 +311,7 @@ export function registerNovelai(ctx: Context, config: Config, runtime: Runtime) 
 
       const preciseRefError = await runPreciseRefInteraction(runtime, session, options)
       if (preciseRefError) return preciseRefError
+      if (options.estimate) return enhance.estimate(runtime, session, options)
 
       // 检查用户是否可以添加任务
       const canAddResult = queueSystem.canAddTask(userId)
@@ -254,17 +329,16 @@ export function registerNovelai(ctx: Context, config: Config, runtime: Runtime) 
         // 确定是否图生图（用于步数与计费判断）
         // 优先从 session.elements（适配器解析好的元素树，不触发字符串解析）判断，
         // 同时兼容文本中手写的 <img> 标记，避免 `>_<` 导致 h.parse 误判
-        const imgUrl_check = h.select(session.elements ?? [], 'img').length > 0
+        const isImg2Img = imageUrls.length > 0
           || /<img\b[^>]*?>/i.test(input || '')
-          || options.inpaint
+          || !!options.inpaint
 
         // 确定精准参考图片数量
         const preciseRefCount = (options as any)?._preciseRefImages?.length || 0
         const drawCount = getTaskDrawCount(options)
-        const isImg2Img = !!options.inpaint || imgUrl_check
         const resolvedModel = options.model || config.model
 
-        // Medium 档固定 14 步（官网行为），计费与请求保持一致；忽略用户传入的 -t
+        // Medium 请求固定 14 步，计价使用独立公式。
         if (membershipSystem.isNai5MediumModel(resolvedModel)) {
           options.steps = 14
         }
@@ -275,25 +349,20 @@ export function registerNovelai(ctx: Context, config: Config, runtime: Runtime) 
           userId, resolvedModel, drawCount,
         )
         pointsCost = cost.total
-        const nai5OverageCount = membershipSystem.isNai5Model(resolvedModel)
-          ? membershipSystem.getNai5OverageCount(userId, drawCount, resolvedModel)
-          : 0
-        nai5Overage = nai5OverageCount > 0
-        if (membershipSystem.isNai5Model(resolvedModel) && membershipSystem.getNai5DailyLimit(userId) > 0) {
-          // Medium 每次画图只消耗 0.6 次免费额度，按权重预占
-          const weight = membershipSystem.getNai5UsageWeight(resolvedModel)
-          const reserveCount = Math.round(weight * drawCount * 10) / 10
-          membershipSystem.reserveNai5Usage(userId, reserveCount)
-          ; (options as any)._reservedNai5 = reserveCount
-          // 点数支付的（超出免费额度）张数不扣免费额度：出图后只按免费张数结算，
-          // 否则余额剩 0.x 时付了点数还会把残余额度抹掉
-          ; (options as any)._nai5FreeCount = drawCount - nai5OverageCount
+        nai5Overage = cost.overageCount > 0
+        if (membershipSystem.isNai5Model(resolvedModel)) {
+          ; (options as any)._nai5FreeCount = cost.freeCount
+          if (cost.freeCount > 0 && membershipSystem.getNai5DailyLimit(userId) > 0) {
+            const reserveCount = Math.round(membershipSystem.getNai5UsageWeight(resolvedModel) * cost.freeCount * 10) / 10
+            membershipSystem.reserveNai5Usage(userId, reserveCount)
+            ; (options as any)._reservedNai5 = reserveCount
+          }
         }
 
         if (pointsCost > 0) {
           const result = await membershipSystem.deductPoints(userId, pointsCost)
           if (result === -1) {
-            membershipSystem.releaseNai5Usage(userId, (options as any)._reservedNai5 || 0)
+            if ((options as any)._reservedNai5) membershipSystem.releaseNai5Usage(userId, (options as any)._reservedNai5)
             delete (options as any)._reservedNai5
             const currentPoints = membershipSystem.getPoints(userId)
             return session.text('commands.novelai.messages.points-insufficient', [currentPoints, pointsCost])
@@ -333,7 +402,7 @@ export function registerNovelai(ctx: Context, config: Config, runtime: Runtime) 
 
         // 在发送队列信息后立即更新lastDrawTime，而不是等到图片生成完成
         if (config.membershipEnabled) {
-          membershipSystem.updateLastDrawTime(userId, now)
+          membershipSystem.updateLastDrawTime(userId)
         }
       }
 
@@ -343,7 +412,8 @@ export function registerNovelai(ctx: Context, config: Config, runtime: Runtime) 
       // 添加任务到队列并处理
       return queueSystem.addTask({
         session,
-        options,
+        // 首次生成复用已校验的底图，重画历史只保留 URL。
+        options: enhanceImage ? { ...options, _enhanceImage: enhanceImage } : options,
         input,
         isRedraw: false,
         resolve: () => { },  // 这些会被 addTask 方法重写
@@ -368,34 +438,42 @@ export function registerNovelai(ctx: Context, config: Config, runtime: Runtime) 
     cmd._options.sampler.type = Object.keys(getSamplers())
   }, { immediate: true })
 
-  const subcmd = ctx
-    .intersect(useBackend('sd-webui'))
+  const sdOnly = { hidden: () => config.type !== 'sd-webui' }
+  ctx
+    .intersect(useBackend('sd-webui', 'token', 'login'))
     .intersect(useFilter(config.features.upscale))
-    .command('novelai.upscale')
+    .command('novelai.upscale [images...]', { captureQuote: false })
+    .alias('放大', '超分', 'upscale')
     .userFields(['authority'])
     .shortcut('upscale', { i18n: true, fuzzy: true })
-    .option('scale', '-s <scale:number>', { fallback: 2 })
-    .option('resolution', '-r <resolution>', { type: parseResolution })
-    .option('crop', '-C, --no-crop', { value: false, fallback: true })
-    .option('upscaler', '-1 <upscaler>', { type: upscalers })
-    .option('upscaler2', '-2 <upscaler2>', { type: upscalers })
-    .option('visibility', '-v <visibility:number>')
-    .option('upscaleFirst', '-f', { fallback: false })
-    .action(async ({ session, options }, input) => {
+    .option('estimate', '--estimate', { hidden: thirdParty })
+    .option('scale', '-s <scale:number>', { fallback: 2, ...sdOnly })
+    .option('resolution', '-r <resolution>', { type: parseResolution, ...sdOnly })
+    .option('crop', '-C, --no-crop', { value: false, ...sdOnly })
+    .option('upscaler', '-1 <upscaler>', { type: upscalers, ...sdOnly })
+    .option('upscaler2', '-2 <upscaler2>', { type: upscalers, ...sdOnly })
+    .option('visibility', '-v <visibility:number>', sdOnly)
+    .option('upscaleFirst', '-f', sdOnly)
+    .action(async ({ session, options }, ...args) => {
+      const input = args.join(' ')
+      if (!thirdParty()) {
+        if (isDuplicateCommand(session)) return
+        if (session.user.authority < session.resolve(config.authLv)) return session.text('internal.low-authority')
+        if (options.scale !== 2 || Object.keys(options).some(key => key !== 'scale' && key !== 'estimate')) {
+          return session.text('commands.novelai.upscale.messages.fixed')
+        }
+        return runUpscale(runtime, session, input, options.estimate)
+      }
+      if (options.estimate) return session.text('commands.novelai.upscale.messages.nai-only')
       if (options.resolution) {
         const error = resolutionError(session, config, options.resolution)
         if (error) return session.text(error.path, error.param)
       }
-      let imgUrl: string
-      // 官方方式：从元素树取图（attrs.src 已反转义）；文本中手写的 <img> 标记作兜底
-      const [imageElement] = h.select(session.elements ?? [], 'img')
-      imgUrl = imageElement?.attrs.src
-      if (!imgUrl) imgUrl = extractImages(input || '').urls[0]
-
-      if (!imgUrl) return session.text('commands.novelai.messages.expect-image')
+      const source = await collectSourceImage(session, extractImages(input).urls)
+      if (source.error) return source.error
       let image: ImageData
       try {
-        image = await download(ctx, imgUrl)
+        image = await download(runtime.ctx, source.url)
       } catch (err) {
         if (err instanceof NetworkError) {
           return session.text(err.message, err.params)
@@ -411,15 +489,15 @@ export function registerNovelai(ctx: Context, config: Config, runtime: Runtime) 
         upscaling_resize: options.scale,
         upscaling_resize_h: options.resolution?.height,
         upscaling_resize_w: options.resolution?.width,
-        upscaling_crop: options.crop,
-        upscaler_1: options.upscaler,
+        upscaling_crop: options.crop ?? true,
+        upscaler_1: options.upscaler ?? config.upscaler,
         upscaler_2: options.upscaler2 ?? 'None',
         extras_upscaler_2_visibility: options.visibility ?? 1,
-        upscale_first: options.upscaleFirst,
+        upscale_first: options.upscaleFirst ?? false,
       }
 
       try {
-        const { data } = await ctx.http<StableDiffusionWebUI.ExtraSingleImageResponse>(trimSlash(config.endpoint) + '/sdapi/v1/extra-single-image', {
+        const { data } = await runtime.ctx.http<StableDiffusionWebUI.ExtraSingleImageResponse>(trimSlash(config.endpoint) + '/sdapi/v1/extra-single-image', {
           method: 'POST',
           timeout: config.requestTimeout,
           headers: {
@@ -433,8 +511,4 @@ export function registerNovelai(ctx: Context, config: Config, runtime: Runtime) 
         return session.text('commands.novelai.messages.unknown-error')
       }
     })
-
-  ctx.accept(['upscaler'], (config) => {
-    subcmd._options.upscaler.fallback = config.upscaler
-  }, { immediate: true })
 }

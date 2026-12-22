@@ -13,7 +13,10 @@ commands:
       enhance: 向上
 
     options:
-      enhance: 画像向上モード
+      enhance: "画像を添付、画像に返信、または後から送信。V5 は Max 優先。--estimate で見積もり"
+      magnitude: "強度プリセット 1～5（初期値 3）。-N で強度、-n でノイズを変更"
+      enhanceScale: "倍率 1、1.5、2、max（モデルと画像による）。-r との併用不可"
+      estimate: "高画質化の費用のみを見積もる（生成・課金なし）"
       model: 生成モデルを設定
       resolution: |-
         画像サイズを設定
@@ -61,6 +64,10 @@ commands:
       expect-prompt: タグを入力してください。
       expect-image: 画像を入力してください。
       too-many-images: 画像が多すぎます。
+      source-wait-image: "60 秒以内に PNG または JPEG を1枚送信してください。自動で処理が始まり、料金が発生する場合があります。"
+      source-wait-estimate: "60 秒以内に PNG または JPEG を1枚送信してください。見積もりのみで料金は発生しません。"
+      source-timeout: "画像の待ち時間を超えたため、処理をキャンセルしました。"
+      source-no-image: "画像がないため、処理をキャンセルしました。"
       invalid-content: 入力に無効なコンテンツが含まれています。
       latin-only: 英語入力のみ受け付けます。
       too-many-words: 入力した単語が多すぎます。
@@ -69,7 +76,21 @@ commands:
       waiting: "合計キュー: {0} 件のタスク | あなたのキュー: {1} 件のタスク"
       pending: "合計キュー: {0} 件のタスク | あなたのキュー: {1} 件のタスク"
       exceed-redraw-limit: 最大再描画数を超えました ({0})
-      invalid-size: 向上機能は生成された画像にのみ使用できます。
+      enhance-inpaint: "高画質化（-e）と部分再描画（-M）は同時に使用できません。"
+      enhance-cost-limit: "基本料金が 140 Anlas を超えます。強度、ステップ数、倍率を下げてください。"
+      enhance-range: "強度 -N は 0.01～0.99、ノイズ -n は 0～0.99 で指定してください。"
+      enhance-backend: "高画質化には NovelAI のトークンまたはログインが必要です。"
+      enhance-single: "1回に1枚です。-b と -i を外し、複数枚は「重画 3」を使ってください。"
+      enhance-conflict: "倍率 -z と出力サイズ -r はどちらか一方を指定してください。"
+      enhance-level: "強度プリセットは -E 1～5 で指定してください。"
+      enhance-steps: "ステップ数は設定上限内の 1～50 の整数で指定してください。"
+      enhance-scale: "-z 1、-z 1.5、-z 2、-z max のいずれかを指定してください。"
+      enhance-max: "Max は V5 で画像の幅と高さが 64 の倍数の場合に使えます。任意のサイズには -r を使ってください。"
+      enhance-unavailable: "{width}×{height} では指定倍率を使えません。利用可能な倍率とサイズ指定は {scales} です。"
+      enhance-changed: "元画像のサイズが変わりました。画像を添付して再送してください。"
+      enhance-preview: "高画質化（{scale}）  課金サイズ {width}×{height}、{steps} ステップ\n強度 {strength}、ノイズ {noise}\nOpus 残量がある場合の見積もり {anlas} Anlas"
+      enhance-exhausted: "V5 残量がなく有料生成が有効な場合は約 {paid} Anlas"
+      enhance-points: "ローカルポイント見積もり {points}（未課金）"
       invalid-resolution: "幅と高さを正の整数で指定してください。例：-r 832x1216"
       size-exceeded: "現在のサイズは {width}x{height} です。総画素数は {limit} 未満にしてください。推奨サイズは -r {recommended} です。"
       side-exceeded: "現在のサイズは {width}x{height} です。幅と高さはそれぞれ {limit} ピクセル以下にしてください。推奨サイズは -r {recommended} です。"
@@ -164,8 +185,15 @@ commands:
       upscaler2: アップスケーラーモデル2を設定
       upscaler2visibility: アップスケーラー2の可視度を設定
       upscaleFirst: 顔復元前に拡大
+      estimate: "処理せずにサイズと料金を確認"
 
     messages:
+      fixed: "NovelAI は縦横ともに2倍固定です。画像1枚を添えて「拡大」または「拡大 --estimate」を送信してください。"
+      nai-only: "料金の見積もりは NovelAI のみ対応しています。"
+      price: "拡大 {width}×{height} → {outWidth}×{outHeight}、予想料金 {cost} Anlas"
+      too-large: "元画像 {width}×{height} が上限を超えています。最大 {limit} 画素、各辺 {side} までです。"
+      failed: "拡大に失敗しました。再試行の前に課金状況をご確認ください。"
+      anlas: "NovelAI の Anlas が不足しています。"
       expect-image: 画像を入力してください。
       download-error: 画像の解析に失敗しました。
       unknown-error: 不明なエラーが発生しました。

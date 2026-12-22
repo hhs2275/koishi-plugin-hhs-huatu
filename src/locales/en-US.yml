@@ -13,7 +13,10 @@ commands:
       enhance: enhance
 
     options:
-      enhance: Image Enhancement Mode
+      enhance: "Attach an image, reply to one or send it next. V5 prefers Max. Check cost with --estimate"
+      magnitude: "Enhance magnitude 1–5 (default 3). Override strength with -N and noise with -n"
+      enhanceScale: "Enhance scale 1, 1.5, 2 or max depending on the model and image. Use separately from -r"
+      estimate: "Estimate enhancement cost without generating or charging"
       model: Set Generation Model
       resolution: |-
         Set Image Size
@@ -61,6 +64,10 @@ commands:
       expect-prompt: Please enter tags.
       expect-image: Please provide an image.
       too-many-images: Too many images.
+      source-wait-image: "Send one PNG or JPEG within 60 seconds. Processing starts automatically and may incur charges."
+      source-wait-estimate: "Send one PNG or JPEG within 60 seconds for a free cost estimate."
+      source-timeout: "Timed out waiting for an image. Task canceled."
+      source-no-image: "No image received. Task canceled."
       invalid-content: Invalid content in input.
       latin-only: Only English input is accepted.
       too-many-words: Too many words in input.
@@ -69,7 +76,21 @@ commands:
       waiting: "Total queue: {0} tasks | Your queue: {1} tasks"
       pending: "Total queue: {0} tasks | Your queue: {1} tasks"
       exceed-redraw-limit: Exceeded maximum redraw limit ({0})
-      invalid-size: The enhance feature only works with generated images. For normal img2img, please use "draw" instead of "enhance".
+      enhance-inpaint: "Choose either enhancement (-e) or inpainting (-M)."
+      enhance-cost-limit: "Base cost exceeds 140 Anlas. Reduce strength, steps or scale."
+      enhance-range: "Use strength -N from 0.01 to 0.99 and noise -n from 0 to 0.99."
+      enhance-backend: "Enhance requires the NovelAI token or login backend."
+      enhance-single: "Enhance one image at a time. Remove -b and -i. Use 重画 3 for repeats."
+      enhance-conflict: "Choose either scale -z or output size -r."
+      enhance-level: "Choose a magnitude from -E 1 to -E 5."
+      enhance-steps: "Use 1–50 whole steps within the configured step limit."
+      enhance-scale: "Use -z 1, -z 1.5, -z 2 or -z max."
+      enhance-max: "Max requires V5 and input dimensions divisible by 64. Use -r for a custom size."
+      enhance-unavailable: "Scale unavailable for {width}×{height}. Available scales or custom size option are {scales}."
+      enhance-changed: "The input dimensions changed. Send Enhance again with the image."
+      enhance-preview: "Enhance ({scale})  Billed size {width}×{height}, {steps} steps\nStrength {strength}, noise {noise}\nEstimated {anlas} Anlas with Opus usage available"
+      enhance-exhausted: "Estimated {paid} Anlas if V5 usage is depleted and paid generation is enabled"
+      enhance-points: "Estimated local points {points} (no charge yet)"
       invalid-resolution: "Enter a positive integer width and height, e.g. -r 832x1216."
       size-exceeded: "Image size {width}x{height} must have fewer than {limit} pixels. Try -r {recommended}."
       side-exceeded: "Image size {width}x{height} exceeds the limit of {limit} pixels per side. Try -r {recommended}."
@@ -165,8 +186,15 @@ commands:
       upscaler2: Set Upscaler Model 2
       upscaler2visibility: Set Upscaler 2 Visibility
       upscaleFirst: Upscale Before Face Restoration
+      estimate: "Preview size and cost without upscaling"
 
     messages:
+      fixed: "NovelAI doubles both dimensions. Attach one image to upscale or upscale --estimate."
+      nai-only: "Cost estimates are available for NovelAI only."
+      price: "Upscale {width}×{height} → {outWidth}×{outHeight}, estimated {cost} Anlas"
+      too-large: "Input {width}×{height} exceeds the limit of {limit} pixels or {side} per side."
+      failed: "Upscaling failed. Check account charges before retrying."
+      anlas: "Insufficient NovelAI Anlas."
       expect-image: Please provide an image.
       download-error: Image parsing failed.
       unknown-error: An unknown error occurred.

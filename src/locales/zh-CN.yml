@@ -13,7 +13,10 @@ commands:
       enhance: 增强
 
     options:
-      enhance: 图片增强模式
+      enhance: "图片增强，可附图、回复图片或随后发图。V5 优先 Max，先用 --estimate 预估费用"
+      magnitude: "增强档位 1–5，默认 3，可用 -N 和 -n 分别调整强度与噪声"
+      enhanceScale: "增强倍率 1、1.5、2 或 max，依模型和底图可用。与 -r 二选一"
+      estimate: "仅预估图片增强费用，不生成、不扣点"
       model: 设定生成模型
       resolution: |-
         设定图片尺寸
@@ -62,6 +65,10 @@ commands:
       expect-prompt: 请输入标签。
       expect-image: 请输入图片。
       too-many-images: 过多的图片。
+      source-wait-image: "请在 60 秒内发送一张原图（PNG 或 JPEG）。收到后会自动处理，可能消耗点数。"
+      source-wait-estimate: "请在 60 秒内发送一张原图（PNG 或 JPEG）。仅预估点数，不扣点。"
+      source-timeout: "等待图片超时，操作已取消。"
+      source-no-image: "未收到图片，操作已取消。"
       invalid-content: 输入中含有无效内容。
       latin-only: 只接受英文输入。
       too-many-words: 输入的单词数量过多。
@@ -70,7 +77,21 @@ commands:
       waiting: 当前总队列：{0} 个任务 | 你的队列：{1} 个任务
       pending: 当前总队列：{0} 个任务 | 你的队列：{1} 个任务
       exceed-redraw-limit: 超出最大重画数量限制 ({0})
-      invalid-size: 增强功能仅适用于被生成的图片。普通的 img2img 请直接使用「约稿」而不是「增强」。
+      enhance-inpaint: "图片增强（-e）和局部重绘（-M）不能同时使用，请去掉其中一个选项。"
+      enhance-cost-limit: "单张增强的基础费用超过 140 Anlas，请降低强度、步数或倍率。"
+      enhance-range: "增强强度 -N 为 0.01–0.99，噪声 -n 为 0–0.99。"
+      enhance-backend: "图片增强需要 NovelAI 令牌或登录后端。"
+      enhance-single: "增强每次生成一张，请去掉 -b 和 -i。需要多张可使用「重画 3」。"
+      enhance-conflict: "增强倍率 -z 和输出尺寸 -r 只能指定一个。"
+      enhance-level: "请用 -E 1 至 -E 5 选择增强档位。"
+      enhance-steps: "增强步数须为 1–50 的整数，并遵守插件的步数上限。"
+      enhance-scale: "请用 -z 1、-z 1.5、-z 2 或 -z max 选择增强倍率。"
+      enhance-max: "Max 需要 V5 模型和宽高为 64 倍数的底图，请更换底图或使用 -r 指定尺寸。"
+      enhance-unavailable: "底图 {width}×{height} 不支持当前倍率。可选倍率或自定义尺寸为 {scales}。"
+      enhance-changed: "底图尺寸已变化，请重新发送增强指令并附图。"
+      enhance-preview: "增强预估（{scale}）  计价尺寸 {width}×{height}，{steps} 步\n强度 {strength}，噪声 {noise}\nOpus 额度充足时预计 {anlas} Anlas"
+      enhance-exhausted: "V5 额度耗尽且允许继续生成时预计 {paid} Anlas"
+      enhance-points: "本次预计扣除 {points} 本地点数（未扣费）"
       invalid-resolution: "尺寸格式无效。请用正整数指定宽和高，例如 -r 832x1216。"
       size-exceeded: "当前尺寸 {width}x{height}，总像素数必须小于 {limit}。推荐使用 -r {recommended}。"
       side-exceeded: "当前尺寸 {width}x{height}，宽和高均不能超过 {limit} 像素。推荐使用 -r {recommended}。"
@@ -168,8 +189,15 @@ commands:
       upscaler2: 设置放大模型 2
       upscaler2visibility: 设置放大模型 2 的可见度
       upscaleFirst: 先放大再执行面部修复
+      estimate: "仅预估尺寸与费用，不提交超分"
 
     messages:
+      fixed: "NovelAI 仅支持宽高各放大 2 倍。请附一张图发送「放大」或「放大 --estimate」。"
+      nai-only: "仅 NovelAI 支持超分费用预估。"
+      price: "独立超分 {width}×{height} → {outWidth}×{outHeight}，预计 {cost} Anlas"
+      too-large: "原图 {width}×{height} 超限。最多 {limit} 像素，单边上限 {side}。"
+      failed: "超分失败，请核对账户扣费情况后再试。"
+      anlas: "NovelAI 账户 Anlas 不足。"
       expect-image: 请输入图片。
       download-error: 图片解析失败。
       unknown-error: 发生未知错误。

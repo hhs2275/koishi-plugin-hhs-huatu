@@ -16,6 +16,7 @@
 | 加载、服务和热更新 | `src/index.ts` 注册语言、命令，连接运行时、队列与生成函数。`src/runtime.ts` 组装会员服务、鉴权与配置监听。Koishi 需要提供 `http` 和 `database`，翻译服务可选。 |
 | 模型、选项和提示词 | `src/config.ts` 中的 `modelMap`、`Config`、`parseInput`，`src/commands/novelai.ts` 中的快捷别名、命令选项和 `-u` 后选项提取，`src/types.ts` 中的请求和数据类型。 |
 | 主绘图与重画 | `src/commands/novelai.ts`、`src/commands/redraw.ts` 分别负责新指令和复用历史任务。两处都涉及权限、尺寸、费用与入队。 |
+| 独立超分 | `src/commands/novelai.ts` 分流 SD WebUI 和 NovelAI。`src/services/upscale.ts` 处理 NovelAI 的原图计价、预估、槽位与退款。超分和绘图共用 `src/services/imageResult.ts` 的审核与撤回逻辑。 |
 | 局部重绘和精准参考 | `src/interactions/inpaint.ts`、`src/interactions/preciseRef.ts` 负责收图。`src/utils.ts` 包含下载、对齐、蒙版、角色解析和 V4.5 参考图处理。V5 参考图走 `src/services/preciseReferenceV5.ts`。 |
 | 请求和发图 | `src/services/generateImage.ts` 负责模型协议、请求、错误处理、审核和发送。`src/imageAudit.ts` 提供腾讯云和 API4AI 审核。 |
 | 队列和导演工具 | `src/queueSystem.ts` 管理并发、用户任务计数、冷却与上次任务。`src/commands/queue.ts` 提供查询和重置。导演工具由 `src/commands/director.ts` 调度、`src/services/director.ts` 发请求。 |
@@ -29,9 +30,12 @@
 - 从指令别名追到插件模型名，再通过 `modelMap` 找到请求模型 ID。修改模型时同时检查 Schema、快捷指令、后端分支、选项组合、费用及帮助。先看 `token` / `login` 分支是否适用，避免把 NovelAI 限制套到 SD WebUI 等其他后端。
 - 参数解析时只报告格式问题。Koishi 转换选项时会丢失错误参数，需要显示具体上限和推荐值的提示由命令动作调用 `resolutionError`。`-u` 后提取的 `-r` 也要解析成尺寸对象。
 - `-r` 就近对齐到 64 的倍数。`-M` 未指定尺寸时继承原图并向上对齐。统一使用 `clampToNAILimit` 检查总像素和可选单边上限。推荐值应能再次通过相同配置下的 `-r` 校验。
+- `-e` 增强由 `src/services/enhance.ts` 处理。`-E` 为五档预设，`-z` 为倍率，`--estimate` 只做预估，不预占、不入队。普通倍率对齐到 64。V5 Max 的 `resolution` 为按 32 对齐的计价尺寸，请求发送底图尺寸和 `upscaled_enhance`。首次生成与重画均按计价尺寸校验和结算。相关测试在 `tests/precise-reference.test.cjs`。
 - `-M` 超限由 `taskSizeError` 分行展示分辨率优先、常规尺寸及各自点数。调暗图与超限提示共用 `inpaintSizeLines`，调暗图末行的常规方案仅供下次使用，不能改变当前图和蒙版尺寸。常规档使用 `src/services/points.ts` 的像素和步数上限（含等号）。估算点数与蒙版预览共用 `inpaintCostInfo`，只做估算，不扣点或预占。不要把本地 0 点写成官方免费。
 - `-M` 和 `-P` 在入队前完成交互，避免等待用户时占用 Token。优先从 `session.elements` 取图片。区分图生图底图、蒙版和精准参考图，避免互相串用。
 - V5 精准参考只允许 Full 和 Curated 的 `token` / `login` 请求，排除 Medium 和 `-M` 组合。V4.5 与 V5 的参数、图片预处理和保真度语义不同。改动时覆盖首次生成和重画。
+- 独立超分 `放大` 按原图像素分四档，最高 3,145,728（含），不套用图生图的 64 对齐和 Opus 免费条件。预估不取令牌，正式请求用 `acquireCustomSlot` 分配令牌并在 `finally` 释放。成功或审核拦截计普通用量，不覆盖重画历史。超分和 SD WebUI 回归测试在 `tests/precise-reference.test.cjs`。
+- 增强、放大及其预估通过 `src/interactions/sourceImage.ts` 收一张底图。优先同条附图、其次引用图、最后等待 60 秒。Koishi 会将引用内容追加为参数，增强须避免引用文本进入提示词或被 `-u` 解析为选项。收完底图后再开始 `-P` 交互，等图期间不扣点、不预占、不入队。
 - 用户消息优先复用 `src/locales/` 的键。新增或修改消息时检查 `src/index.ts` 实际加载的语言，保持占位符名称和参数一致。
 
 ### 并发与重画
@@ -45,7 +49,7 @@
 
 - `hhs_huatu_user` 保存用户数据，`hhs_huatu_membership_cards` 保存多张会员卡。权益按有效卡的最高等级计算，关闭分级时有效会员按 Lv1 处理。修改字段要检查类型、建表、加载、迁移、写回与旧用户数据。
 - 分清本地每日次数或周额度、插件点数、官方 Opus 用量及 Anlas。`opusQuotaAllowAnlas` 控制 V5 的 Opus 额度检查，不能保证请求免费。本地点数是估算值。
-- 计算张数用 `getTaskDrawCount`，逐图计费用 `calculateTaskPointsCost`。重画按当前额度重算并分配到各子任务。V5 Medium 的请求和计费固定 14 步，每张占 0.6 次本地 V5 免费额度。检查小数、跨日、并发和超额部分。
+- 计算张数用 `getTaskDrawCount`，逐图计费用 `calculateTaskPointsCost`。重画按当前额度重算并分配到各子任务。V5 Medium 请求固定 14 步，计价使用 23 步未取整基础价除以 1.75，再乘倍率和强度。仅常规档基础生成按免费张数预占及结算本地 V5 额度，Medium 每张占 0.6 次。检查小数、跨日、并发和超额部分。
 - 修改失败处理时分别检查 `_deductedPoints`（已扣点数）、`_reservedNai5`（预占额度）、`_nai5FreeCount`（按免费额度结算的张数）。释放预占不会自动退款。检查提前返回、抛异常、部分成功和重画兜底，防止漏退或重复退。当前审核拦截也计使用次数。
 - 真实生成、付费 API、对外传图和生产数据写入需要用户授权。测试优先用合成图片、模拟 HTTP 和隔离数据。不要把令牌、代理密钥、用户图片、私有配置或完整请求体写进文档、提交或调试输出。
 
